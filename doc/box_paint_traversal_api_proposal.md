@@ -5,7 +5,7 @@
 [box traversal sketch](box_paint_traversal_sketch.md) and the implemented
 [SelectedBox API](selected_box_subtree_api_proposal.md), following
 [REMARKS.md](REMARKS.md). Both traversal declarations below match the implementation;
-the PDF decoration adapter remains proposed.
+the PDF decoration adapter is implemented separately in docrender.
 Paragraph painting retains the existing `khipu`/`typography` behavior. Semantic
 text and display-list design remain deferred.
 
@@ -176,12 +176,12 @@ and does not enter the glyph callback. There is no public cache or provider API.
 
 The callback signature matches the existing
 [`pdf.Page.PaintFragmentGlyphs`](../pdf/fragment.go) method. The
-[decoration adapter sketch](pdf_decoration_adapter_sketch.md) proposes a separate
+[decoration adapter contract](pdf_decoration_adapter_sketch.md) describes the separate
 `docrender/adapter/pagelayout` package for the three decoration handlers. A caller
-with a created PDF page could wire both paths as follows:
+with a created PDF page wires both paths as follows:
 
 ```go
-// paintty is implemented; pgpdf remains the proposed PDF decoration adapter.
+// paintty and pgpdf are implemented; the caller has created pdfPage.
 decorations := pgpdf.PDFDecorations(pdfPage)
 err := paintty.WalkPage(ctx, selectedPage, orderer,
     decorations, pdfPage.PaintFragmentGlyphs)

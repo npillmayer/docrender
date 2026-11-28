@@ -5,8 +5,10 @@
 simple paint. The bottom Folio adapter is now implemented in
 [`docrender/pdf`](../pdf), along with the slim fragment result in
 [`typography/render`](../../typography/render/result.go). `Page.PaintFragmentGlyphs`
-now connects them with explicit glyph ranges and translations. Page composition,
-pipeline package layout and display-list design are still open.
+now connects them with explicit glyph ranges and translations. Pagelayout's neutral
+traversal and typography bridge supply supported box order and atomic composition;
+`docrender/adapter/pagelayout` supplies PDF decoration. Document-level delivery and
+display-list design remain separate.
 
 ## Objective
 
@@ -31,7 +33,7 @@ completed pagelayout pages and selected paragraph fragments
               page occurrence / atomic bindings
                          ↓
         required supported CSS paint traversal
-          (managed by pagelayout; package open)
+          (pagelayout/paint and paint/typography)
                          ↓
             backend-neutral painting boundary
              (display-list design open)
@@ -59,6 +61,7 @@ the current practical scope and do not create new renderer requirements.
 | Shared retained glyph traversal | Implemented in `typography/render`, sharing placement and paint-mapping algorithms with outline proofs. |
 | Paragraph/page association and atomic child composition | Bridge between page output and rendering inputs. |
 | Supported CSS box/context paint traversal | Neutral `pagelayout/paint` traversal and separate `paint/typography` bridge implemented. Paragraph painting keeps its existing rules. |
+| PDF page/frame/box decoration | `docrender/adapter/pagelayout.PDFDecorations`, bound to an existing PDF page. |
 | Folio-specific fonts, resources, encoding and serialization | `docrender`. |
 | Diagnostic SVG and pipeline experiments | Existing proof consumers and `tytui/tycli`. |
 
@@ -137,11 +140,11 @@ package split and a concrete `WalkPage` entry point with synchronous decoration
 and paragraph callbacks. The typed bridge uses existing glyph results and atomic
 anchors; it adds no further glyph-order policy or display-list design.
 
-The [PDF decoration adapter sketch](pdf_decoration_adapter_sketch.md) proposes
+The [PDF decoration adapter contract](pdf_decoration_adapter_sketch.md) describes
 `docrender/adapter/pagelayout` to translate page/frame/box decoration callbacks to
 the existing PDF rectangle primitive. Its first profile uses opaque or transparent
 backgrounds and common-color square borders with effective per-side widths.
-The proposed restriction is local to that adapter, not to upstream loading.
+The implemented restriction is local to that adapter, not to upstream loading.
 
 The eventual painting boundary stays backend-neutral. Flat/nested display-list
 representation, operation types, graphics-state encoding and replay interfaces
@@ -203,8 +206,10 @@ Implementation proceeds bottom up: step 5 below has a working adapter and fixed
 two-page proof, and step 2 has a tested typography result sharing traversal with
 outline proofs. The proof submits those results directly to the PDF adapter.
 The traversal bridge now connects selected page occurrences to glyph ranges and
-atomic interiors. PDF decoration and document assembly remain separate; the proof
-command's row placement is not a page paint algorithm.
+atomic interiors. The decoration adapter's integration test renders two frozen
+pages through that traversal, including a continued box and atomic interiors.
+Document assembly remains caller-owned; the proof command's fixed row placement
+is not a page paint algorithm.
 
 1. Choose a simple two-page fixture and document its supported print paint.
 2. **Fragment result implemented:** capture local glyph/anchor geometry and solid
@@ -218,7 +223,7 @@ command's row placement is not a page paint algorithm.
    shared box phases and scoped atomic entry over selected snapshots. The
    `paint/typography` bridge submits retained glyph ranges and enters atomic
    interiors at existing anchors, preserving paragraph painting. The PDF
-   decoration adapter remains proposed.
+   decoration adapter is implemented separately in `docrender/adapter/pagelayout`.
 5. **First adapter implemented:** verify local Folio font pairing, glyph
    registration and exact positioned output; extend checks as integration grows.
 6. Compare the produced page geometry and drawing behavior with retained

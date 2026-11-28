@@ -1,20 +1,22 @@
 # PDF decoration adapter for pagelayout
 
-**Status:** Planning proposal for the two-page spike, 28 November 2026. Completes
+**Status:** Implemented for the two-page spike, 28 November 2026. Completes
 the output side of the [traversal API proposal](box_paint_traversal_api_proposal.md)
-under [REMARKS.md](REMARKS.md). No implementation, module changes or display-list
-representation is introduced.
+under [REMARKS.md](REMARKS.md). See the
+[implementation](../adapter/pagelayout/decorations.go) and
+[usage guide](../adapter/pagelayout/README.md). Semantic text and display-list
+design remain deferred.
 
 ## Package placement and binding
 
-Propose `github.com/npillmayer/docrender/adapter/pagelayout`, imported as `pgpdf`.
+`github.com/npillmayer/docrender/adapter/pagelayout` is imported as `pgpdf`.
 It translates pagelayout's resolved decoration records to `docrender/pdf` calls.
 The adapter imports the implemented `pagelayout/paint` and existing content/template
 types. The PDF backend keeps its existing lower-level API and does not import
 pagelayout. Pagelayout does not import docrender.
 
-Adding the adapter would add a pagelayout module dependency to docrender at
-implementation time; the package dependency remains confined to this integration
+The adapter adds a pagelayout module dependency to docrender;
+the package dependency remains confined to this integration
 package. The adapter needs no typography bridge or concrete font adapter import.
 
 One exported binding function is enough:
@@ -33,14 +35,14 @@ func PDFDecorations(target *pdf.Page) paint.Decorations
 ```
 
 The returned value supplies `Page`, `Frame` and `Box` callbacks with the exact
-signatures in the traversal proposal. Their implementation can remain private;
+signatures in the traversal API. Their implementation remains private;
 no public adapter object or drawing interface is necessary. Binding creates no
 page, paints nothing and performs no layout or styling.
 
 The caller creates the correctly sized PDF page and connects both output paths:
 
 ```go
-// pgpdf remains proposed; paintty is implemented and pdfPage already exists.
+// pgpdf and paintty are implemented; the caller has created pdfPage.
 decorations := pgpdf.PDFDecorations(pdfPage)
 err := paintty.WalkPage(ctx, selectedPage, orderer,
     decorations, pdfPage.PaintFragmentGlyphs)
@@ -59,13 +61,13 @@ continue directly through the existing PDF method with unchanged paragraph rules
 | `Frame(template.FrameInfo)` | The supplied page-local `BorderBox`, using `Paint.Background`. | Effective widths from `Border`; colors/styles from the named `Paint.Borders` sides. |
 | `Box(content.FitContainer, pageBorder layout.Rect)` | The supplied page-local `pageBorder`, using `container.Paint.Background`. | Effective widths from `container.Edges.Border`; colors/styles from `container.Paint.Borders`, ordered top/right/bottom/left. |
 
-Frame and box callbacks can share a private decoration routine after normalizing
+Frame and box callbacks share a private decoration routine after normalizing
 the two existing border-paint record shapes. This is local argument handling,
 with no new public paint record or retained collection.
 
 Background paint covers the selected border rectangle. Margins receive no paint;
 padding is already inside that rectangle. Source body/root decoration stays on
-its selected box, following the proposed attachment policy. It does not replace
+its selected box, following the implemented attachment policy. It does not replace
 the template page background.
 
 The `Box` callback uses `pageBorder` for drawing. It does not re-resolve
@@ -105,7 +107,7 @@ be valid; the adapter does not clamp positions or install a receiver clip.
 
 ## Small border profile using the current backend
 
-For the first spike, propose square solid borders with one common opaque color
+The first spike supports square solid borders with one common opaque color
 on all positive-width sides. Widths may differ, and any side may have effective
 width zero. A wholly transparent border also produces no drawing. This uses
 the existing rectangle primitive without a backend extension.
@@ -124,7 +126,7 @@ Fill the background first, then these nonempty bands. The common border color
 makes the allocation of corners between bands visually immaterial. Filling only
 the bands leaves a transparent interior's existing paint intact.
 
-This proposal is narrower than the loader's per-side color support. Differently
+This adapter is narrower than the loader's per-side color support. Differently
 colored positive-width sides, including mixed opaque/transparent sides, need a
 defined corner treatment before extending this rectangle scheme. CSS specifies
 constraints on adjoining border color transitions; arbitrary overlap order is
@@ -132,8 +134,8 @@ not a general solution. A path/polygon primitive would be a possible later backe
 extension, with no required change to traversal callbacks.
 [CSS border color transitions](https://www.w3.org/TR/css-backgrounds-3/#corner-transitions)
 
-This is a proposed adapter limit, not a change to content/template admission.
-It should be reported as unsupported rather than silently flattening side colors.
+This is an adapter limit, not a change to content/template admission.
+Unsupported colors are reported rather than silently flattened.
 The glyph path and our relaxed paragraph painting rules are unaffected.
 
 ## Paint, errors and ownership
@@ -147,7 +149,8 @@ The glyph path and our relaxed paragraph painting rules are unaffected.
   borders follow the common-color rule above.
 - Validate the complete decoration's finite geometry, nonnegative sizes/widths,
   border extents and supported paint before its first fill. The bands require
-  `l + r <= w` and `t + b <= h`. Use the effective published geometry rather than
+  `l + r <= w` and `t + b <= h`, at the published float32 precision. Band positions
+  and unit conversion use float64. Use the effective published geometry rather than
   repairing an inconsistent record by changing layout. Degenerate rectangles
   produce no fill.
 - Unsupported paint uses the existing `pdf.ErrUnsupported` category; invalid
@@ -156,7 +159,7 @@ The glyph path and our relaxed paragraph painting rules are unaffected.
 
 Validating a complete decoration first avoids painting its background before
 discovering an unsupported border. Backend failure still stops the traversal;
-this proposal makes no whole-page rollback promise. Page creation, serialization
+the adapter makes no whole-page rollback promise. Page creation, serialization
 and any retry/discard policy remain with the caller.
 
 The callback closures retain only their target PDF page. They consume copied
@@ -164,8 +167,12 @@ decoration records during the call and need no source document, preparation
 session, paragraph result or font service. The caller keeps the PDF document and
 page valid and uses them serially. The adapter neither closes nor finalizes them.
 
-Useful later checks are a shaded page with an unused bordered frame, an asymmetric
-common-color border, a box continued onto page two, and an empty decorated atomic.
-They can establish coordinate conversion, preservation of omitted edges and
-absence of duplicate drawing without changing paragraph tests. No executable
-tests or implementation are added by this sketch.
+The [adapter tests](../adapter/pagelayout/decorations_test.go) inspect serialized
+PDF fills for a shaded page, asymmetric common-color borders, negative origins,
+fractional widths, transparent/degenerate paint and validation before mutation.
+The [integration test](../adapter/pagelayout/integration_test.go) binds the existing
+typography traversal to two frozen pages after preparation closes. It covers an
+unused bordered frame, a continued box, an empty decorated atomic and an atomic
+with its own paragraph, checking callback order, effective edges and PDF operators.
+Dependency checks keep pagelayout out of the PDF backend and the typography bridge
+and concrete font adapters out of this decoration package's production imports.

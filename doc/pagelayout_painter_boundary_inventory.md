@@ -3,8 +3,9 @@
 **Status:** Planning inventory for the two-page PDF spike, 28 November 2026.
 [REMARKS.md](REMARKS.md) governs scope. The typography fragment result, bottom
 PDF adapter, selected-box inspection, neutral `pagelayout/paint` traversal and
-`paint/typography` join are implemented. PDF decoration/page assembly and
-display-list representation remain open. `pagelayout` owns the supported CSS box
+`paint/typography` join and PDF decoration adapter are implemented. Document
+assembly remains caller-owned and display-list representation remains open.
+`pagelayout` owns the supported CSS box
 ordering while preserving existing paragraph painting.
 
 `pagelayout` publishes enough frozen geometry, shaped text and source paint to
@@ -41,7 +42,7 @@ This inventory describes the current sibling checkouts. It preserves the
 handoff's separation of layout, painting and backend serialization. The existing
 [Folio brief](folio_pdf_backend_integration_brief.md) now records the pinned
 v0.11.0 audit and first `docrender/pdf` adapter. The typed page/fragment bridge is
-implemented; the PDF decoration adapter and document assembly remain open. The
+implemented, as is the PDF decoration adapter; document assembly stays with the caller. The
 backend proof still uses fixed rows supplied by its caller.
 
 The tables distinguish available facts, required boundary work and deferred work:
@@ -154,7 +155,7 @@ paragraphs remains relaxed; the following gaps do not require new glyph metadata
 | Painter requirement | Current output | Status and boundary work |
 | --- | --- | --- |
 | Resolved solid colors | Template/content paint uses non-premultiplied `color.NRGBA`; text foreground uses processed-byte `TextPaintSpan` ranges. | **Available.** Preserve alpha and source styles. Text does not inherit receiving-frame styles. Color alpha is relevant even though CSS element opacity is outside the profile. |
-| Solid border geometry | Frame border widths and fragment used edges accompany per-side paint. None/hidden have zero effective width. | **Derivable.** Neutral traversal supplies page-local border rectangles and effective edges. The proposed PDF decoration adapter constructs supported border areas; border/alpha coverage stays local to the consumer. |
+| Solid border geometry | Frame border widths and fragment used edges accompany per-side paint. None/hidden have zero effective width. | **Implemented for the spike.** Neutral traversal supplies page-local border rectangles and effective edges. `PDFDecorations` fills common-color solid borders with nonoverlapping bands; the border/alpha profile stays local to the adapter. |
 | Deterministic box/context order | Frames and branch fragments have published order; `SelectedBox.Children()` exposes selected structural order; geometry has coordinate parents. | **Implemented for the spike.** `paint.WalkPage` applies frame scopes, shared ordinary-block decoration/content phases and scoped atomic entry. Existing paragraph playback remains authoritative; broader contexts stay deferred. |
 | Selected inline box subtrees | Physical frozen traversal locates atomics; occurrence IDs and `ParentAtomic` connect their interiors. | **Composition boundary.** Reuse horizontal traversal and placement, qualify IDs by selected parent paragraph, and include each selected child's decoration and output once. No additional glyph-level CSS ordering is required. |
 | Source ancestry without recascade | Qualified boxes retain source identity/context; the retained `content.Document` exposes `NodeSource`. | **Available source facts; incomplete paint traversal.** Original ancestry is distinct from fragment/receiver placement. Source inspection does not authorize restyling or rebuilding layout. |
@@ -186,7 +187,7 @@ rendering. The spike publishes positioned glyphs with resolved color.
 | Final glyph origins | Frozen lines supply side skips; knots supply final widths; shaped glyphs supply signed font-unit advances/offsets and retained scale. | **Derivable.** Traverse physical knots, advance through glue/fill/atomics, order detached directional glyph fragments once, then apply offsets and scale. This replays settled placement; it performs no new line layout. |
 | Bidi visual order | Frozen knots are physical left-to-right; `FrozenText.Glyphs` retain logical shaping order and direction. `render.GlyphOrderer.VisualPermutation` supplies the construction-time conversion. | **Available.** Preserve existing construction and replay behavior; do not reorder lines/knots again or sort by X. No retained direction, logical source order or additional CSS glyph association is required. |
 | Foreground selection across clusters | `GroupInput.Paint`, retained anchors and `render.PaintSources` associate glyphs with processed text paint. | **Derivable within current mapping support.** Resolve colors while source/replacement facts are available, then retain colors only. Uniform default paint needs no source mapping. |
-| Glyph traversal without outlines | `render.BuildFragmentResult` shares retained placement and paint mapping with outline proofs, retaining exact fonts, positions, colors and atomic anchors. | **Available and joined.** `paint/typography` submits selected glyph ranges around atomic interiors. `pdf.Page.PaintFragmentGlyphs` has the matching consumer signature; PDF decoration/page assembly remains separate. Glyph-level CSS associations are not required. |
+| Glyph traversal without outlines | `render.BuildFragmentResult` shares retained placement and paint mapping with outline proofs, retaining exact fonts, positions, colors and atomic anchors. | **Available and joined.** `paint/typography` submits selected glyph ranges around atomic interiors. `PDFDecorations` and `pdf.Page.PaintFragmentGlyphs` supply matching PDF consumers. Page lifecycle stays with the caller; glyph-level CSS associations are not required. |
 | Source coverage for ordinary text | `FrozenCluster`, `FrozenKnot.Source`, `FragmentGroup.Coverage` and `Input.TextSources` connect shaping, processed bytes and decoded source ranges. | **Available upstream / deferred as rendering semantics.** Keep existing pagination ownership checks. Use byte/scalar facts temporarily where paint requires them; do not export a new semantic cluster model. |
 | Original decoded source strings | `Input.Text` retains processed group text. `content.Document.TextSource` exposes decoded original node strings; a page/box has no equivalent public lookup. | **Deferred.** The spike needs no new frozen-page semantic-text capability or extraction policy. |
 | Manual replacements and silent material | Frozen records retain generated spelling, local clusters and original source partitions; endpoints track consumption. | **Available for drawing / semantics deferred.** Replay the selected glyphs and final advances. Needed nonuniform paint uses the supported replacement mapping; no retained spelling or consumption model is required in renderer output. |

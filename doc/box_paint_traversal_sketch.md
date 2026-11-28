@@ -3,8 +3,9 @@
 **Status:** Neutral traversal and typography join implemented for the two-page
 PDF spike, 28 November 2026.
 Uses the implemented [SelectedBox API](selected_box_subtree_api_proposal.md)
-and follows [REMARKS.md](REMARKS.md). No PDF decoration adapter,
-display-list representation or semantic-text requirement is introduced.
+and follows [REMARKS.md](REMARKS.md). The separate
+[PDF decoration adapter](pdf_decoration_adapter_sketch.md) is also implemented.
+Display-list representation and semantic text remain deferred.
 
 The implemented algorithm has two box-level passes within a receiving frame: ordinary
 block decoration, then paragraph contents. Inline-block interiors enter only at
