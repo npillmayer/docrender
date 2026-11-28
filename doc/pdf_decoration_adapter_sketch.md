@@ -9,7 +9,7 @@ representation is introduced.
 
 Propose `github.com/npillmayer/docrender/adapter/pagelayout`, imported as `pgpdf`.
 It translates pagelayout's resolved decoration records to `docrender/pdf` calls.
-The adapter imports the proposed `pagelayout/paint` and existing content/template
+The adapter imports the implemented `pagelayout/paint` and existing content/template
 types. The PDF backend keeps its existing lower-level API and does not import
 pagelayout. Pagelayout does not import docrender.
 
@@ -40,7 +40,7 @@ page, paints nothing and performs no layout or styling.
 The caller creates the correctly sized PDF page and connects both output paths:
 
 ```go
-// pgpdf and paintty are proposed packages; pdfPage already exists.
+// pgpdf remains proposed; paintty is implemented and pdfPage already exists.
 decorations := pgpdf.PDFDecorations(pdfPage)
 err := paintty.WalkPage(ctx, selectedPage, orderer,
     decorations, pdfPage.PaintFragmentGlyphs)

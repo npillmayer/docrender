@@ -1,9 +1,9 @@
 # Minimal box painting over SelectedBox
 
-**Status:** Neutral traversal implemented for the two-page PDF spike,
-28 November 2026; the typography join remains proposed.
+**Status:** Neutral traversal and typography join implemented for the two-page
+PDF spike, 28 November 2026.
 Uses the implemented [SelectedBox API](selected_box_subtree_api_proposal.md)
-and follows [REMARKS.md](REMARKS.md). No typography bridge, PDF adapter,
+and follows [REMARKS.md](REMARKS.md). No PDF decoration adapter,
 display-list representation or semantic-text requirement is introduced.
 
 The implemented algorithm has two box-level passes within a receiving frame: ordinary
@@ -14,8 +14,8 @@ remain authoritative.
 
 The [Go API and package proposal](box_paint_traversal_api_proposal.md) sketches
 `pagelayout/paint` for this fixed traversal and `pagelayout/paint/typography` for
-the paragraph/atomic join. The neutral package is implemented; the typed join
-remains proposed. No display-list representation is selected.
+the paragraph/atomic join. Both packages are implemented. No display-list
+representation is selected.
 
 ## Working scope and frame attachment
 
@@ -112,8 +112,8 @@ decorations do not leak into the enclosing frame's first pass.
 
 The typography-aware bridge uses the existing `InspectFragment(fragment)` bundle.
 `SelectedBox.Paragraph().ID` identifies the matching typed group. The bridge obtains
-that occurrence's `FragmentResult` through the existing `BuildFragmentResult` path
-(or reuses one already built); typed inspection itself returns the underlying
+that occurrence's `FragmentResult` through the existing `BuildFragmentResult` path;
+typed inspection itself returns the underlying
 paragraph fragment, not this result. The result supplies the agreed glyph sequence
 and atomic boundaries without outline extraction or reshaping.
 
@@ -182,7 +182,7 @@ algorithm. A typography-aware bridge joins paragraph output and atomic children
 without adding typography imports to `content`, template or root orchestration.
 `docrender` handles backend paint and font resources. The
 [API proposal](box_paint_traversal_api_proposal.md) places these responsibilities
-in the implemented neutral package and proposed typed bridge, with synchronous
+in the implemented neutral package and typed bridge, with synchronous
 output/paragraph callbacks.
 There is no pluggable paint-order policy or selected output representation.
 
@@ -199,7 +199,9 @@ publicly constructed frozen pages and a fixture backend to check:
 
 These checks are executable in [paint tests](../../pagelayout/paint/paint_test.go),
 alongside ownership, atomic-entry, cancellation and callback-failure coverage.
-They do not render glyphs or verify visual ink overlap. The existing paragraph
+The [typed bridge tests](../../pagelayout/paint/typography/paint_test.go) also check
+glyph-range submission around existing anchors after preparation closes. These
+tests do not draw glyphs or verify visual ink overlap. The existing paragraph
 regression cases remain unchanged. Semantic text, display-list design and general
 stacking/effect support stay deferred.
 

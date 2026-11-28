@@ -1,11 +1,11 @@
 # Minimal traversal API and package placement
 
-**Status:** Neutral `pagelayout/paint` API implemented, 28 November 2026;
-the typography bridge remains proposed. Builds on the
+**Status:** Neutral `pagelayout/paint` API and its typography bridge implemented,
+28 November 2026. Builds on the
 [box traversal sketch](box_paint_traversal_sketch.md) and the implemented
 [SelectedBox API](selected_box_subtree_api_proposal.md), following
-[REMARKS.md](REMARKS.md). The neutral declarations below match the implementation;
-the separate `paint/typography` declarations remain a planning proposal.
+[REMARKS.md](REMARKS.md). Both traversal declarations below match the implementation;
+the PDF decoration adapter remains proposed.
 Paragraph painting retains the existing `khipu`/`typography` behavior. Semantic
 text and display-list design remain deferred.
 
@@ -14,7 +14,7 @@ text and display-list design remain deferred.
 | Package | Responsibility |
 | --- | --- |
 | `pagelayout/paint` — implemented | The fixed page/frame and box-phase traversal over selected snapshots; coordinate resolution; entry into selected atomic interiors. No typography dependency. |
-| `pagelayout/paint/typography` — proposed | Connect existing typed paragraph inspection and `FragmentResult` construction to that traversal; interleave glyph ranges and atomic interiors using existing anchors. |
+| `pagelayout/paint/typography` — implemented | Connect existing typed paragraph inspection and `FragmentResult` construction to that traversal; interleave glyph ranges and atomic interiors using existing anchors. |
 | `pagelayout/preparation/typography` — existing | Continue to supply preparation, fitting and typed frozen inspection. No new rendering dependency. |
 | `docrender` — existing | Backend drawing, PDF page/document lifecycle, and local font/resource pairing. |
 
@@ -121,7 +121,7 @@ No second flat pass over atomic paragraphs follows the parent callback.
 
 ## Typography bridge
 
-The public bridge can be one function, reusing the decoration callbacks:
+The public bridge is one function, reusing the decoration callbacks:
 
 ```go
 package typography // github.com/npillmayer/pagelayout/paint/typography
@@ -167,9 +167,12 @@ or atomic-anchor offset is added. Inner paragraphs receive their own composed
 page origins from the neutral walker.
 
 Typed inspection returns a paragraph fragment, not a prebuilt `FragmentResult`.
-Reuse within a walk is an implementation choice; no public cache or result-provider
-interface is needed here. Existing source paint/occurrence metadata is temporary
-bridge input and does not enter the glyph callback.
+The bridge constructs one result per selected paragraph and submits its nonempty
+ranges around existing anchors. Each callback receives an independent wrapper
+over that immutable result; replacing the wrapper cannot retarget later ranges.
+Empty ranges produce no glyph callback, while glyph-free material still enters
+its atomics. Existing source paint/occurrence metadata is temporary bridge input
+and does not enter the glyph callback. There is no public cache or provider API.
 
 The callback signature matches the existing
 [`pdf.Page.PaintFragmentGlyphs`](../pdf/fragment.go) method. The
@@ -178,7 +181,7 @@ The callback signature matches the existing
 with a created PDF page could wire both paths as follows:
 
 ```go
-// paintty and pgpdf are the proposed traversal bridge and PDF decoration adapter.
+// paintty is implemented; pgpdf remains the proposed PDF decoration adapter.
 decorations := pgpdf.PDFDecorations(pdfPage)
 err := paintty.WalkPage(ctx, selectedPage, orderer,
     decorations, pdfPage.PaintFragmentGlyphs)
@@ -213,8 +216,14 @@ snapshot ownership, cancellation and callback/association failures. See the
 [usage guide](../../pagelayout/paint/README.md) and
 [tests](../../pagelayout/paint/paint_test.go).
 
+The [typography bridge tests](../../pagelayout/paint/typography/paint_test.go) use
+pinned fonts after closing preparation. They cover nested/empty interiors, equal
+and line-end anchors, continued occurrence IDs, existing RTL/ligature/manual
+replacement paint, coordinate conversion, ownership and failure propagation.
+See the [bridge usage guide](../../pagelayout/paint/typography/README.md).
+
 The existing selected-box API needed no additions. The implemented neutral
-package and proposed bridge separate fixed box ordering from the typed join, leaving
+package and bridge separate fixed box ordering from the typed join, leaving
 the established immutable glyph result and relaxed paragraph rules intact.
 
 Sources: [selected inspection](../../pagelayout/content/selected.go),

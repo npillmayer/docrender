@@ -58,7 +58,7 @@ the current practical scope and do not create new renderer requirements.
 | Pagination, selected occurrences and receiving frames | `pagelayout`. |
 | Shared retained glyph traversal | Implemented in `typography/render`, sharing placement and paint-mapping algorithms with outline proofs. |
 | Paragraph/page association and atomic child composition | Bridge between page output and rendering inputs. |
-| Supported CSS box/context paint traversal | Neutral `pagelayout/paint` traversal implemented; separate `paint/typography` bridge remains proposed. Paragraph painting keeps its existing rules. |
+| Supported CSS box/context paint traversal | Neutral `pagelayout/paint` traversal and separate `paint/typography` bridge implemented. Paragraph painting keeps its existing rules. |
 | Folio-specific fonts, resources, encoding and serialization | `docrender`. |
 | Diagnostic SVG and pipeline experiments | Existing proof consumers and `tytui/tycli`. |
 
@@ -129,7 +129,8 @@ for the spike: finish frames in catalog order, use shared decoration/content
 phases for their ordinary blocks, and enter inline-block interiors at existing
 paragraph anchors. It uses the published composed CSS origins for placement.
 Neutral tests cover frame attachment, continued boxes and nested atomic interiors;
-the typography join and display-list design remain separate.
+the typed bridge submits existing glyph ranges around atomic anchors. Display-list
+design remains open.
 
 The [traversal API proposal](box_paint_traversal_api_proposal.md) sketches the
 package split and a concrete `WalkPage` entry point with synchronous decoration
@@ -201,8 +202,9 @@ from GIDs. Later semantic output needs an explicit, separately scoped contract.
 Implementation proceeds bottom up: step 5 below has a working adapter and fixed
 two-page proof, and step 2 has a tested typography result sharing traversal with
 outline proofs. The proof submits those results directly to the PDF adapter.
-Connecting these to selected page occurrences remains separate;
-the proof command's row placement is not a page paint algorithm.
+The traversal bridge now connects selected page occurrences to glyph ranges and
+atomic interiors. PDF decoration and document assembly remain separate; the proof
+command's row placement is not a page paint algorithm.
 
 1. Choose a simple two-page fixture and document its supported print paint.
 2. **Fragment result implemented:** capture local glyph/anchor geometry and solid
@@ -214,7 +216,9 @@ the proof command's row placement is not a page paint algorithm.
    rendering bindings and their coordinate authority.
 4. **Neutral traversal implemented:** `pagelayout/paint` applies frame attachment,
    shared box phases and scoped atomic entry over selected snapshots. The
-   `paint/typography` bridge remains proposed, preserving existing paragraph painting.
+   `paint/typography` bridge submits retained glyph ranges and enters atomic
+   interiors at existing anchors, preserving paragraph painting. The PDF
+   decoration adapter remains proposed.
 5. **First adapter implemented:** verify local Folio font pairing, glyph
    registration and exact positioned output; extend checks as integration grows.
 6. Compare the produced page geometry and drawing behavior with retained
