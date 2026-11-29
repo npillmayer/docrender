@@ -4,11 +4,13 @@
 [REMARKS.md](REMARKS.md). The straightforward two-page PDF with simple paint is
 runnable in [tytui/demo](../../tytui/demo/README.md). The Folio adapter is implemented in
 [`docrender/pdf`](../pdf), along with the slim fragment result in
-[`typography/render`](../../typography/render/result.go). `Page.PaintFragmentGlyphs`
-now connects them with explicit glyph ranges and translations. Pagelayout's neutral
-traversal and typography bridge supply supported box order and atomic composition;
-`docrender/adapter/pagelayout` supplies PDF decoration. Tytui's caller owns
-document-level delivery and complete-output publication. Display-list design
+[`typography/render`](../../typography/render/result.go). The neutral typography
+adapter connects explicit glyph ranges and translations to `pdf.Page.Submit`.
+Pagelayout's neutral traversal and typography bridge supply supported box order
+and atomic composition;
+`docrender/adapter/pagelayout.Decorations` supplies decoration batches to the same
+target. Tytui's caller owns document-level delivery and complete-output publication.
+Display-list design
 remains open; see [current status and remaining work](STATUS.md).
 
 ## Objective
@@ -38,7 +40,9 @@ completed pagelayout pages and selected paragraph fragments
                          ↓
        backend-neutral decoration/glyph callbacks
                          ↓
-      docrender PDF adapter and font/resource pairing
+       docrender adapters → immutable print batches
+                         ↓
+        pdf.Page.Submit and font/resource pairing
                          ↓
                         PDF
 ```
@@ -61,7 +65,8 @@ the current practical scope and do not create new renderer requirements.
 | Shared retained glyph traversal | Implemented in `typography/render`, sharing placement and paint-mapping algorithms with outline proofs. |
 | Paragraph/page association and atomic child composition | `pagelayout/paint` resolves selected box placement; `paint/typography` joins existing glyph anchors to selected interiors. |
 | Supported CSS box/context paint traversal | Neutral `pagelayout/paint` traversal and separate `paint/typography` bridge implemented. Paragraph painting keeps its existing rules. |
-| PDF page/frame/box decoration | `docrender/adapter/pagelayout.PDFDecorations`, bound to an existing PDF page. |
+| Page/frame/box decoration conversion | `docrender/adapter/pagelayout.Decorations`, bound to the selected page's `print.Target`. |
+| PDF batch validation and drawing | `docrender/pdf.Page.Submit`; the direct drawing APIs remain available. |
 | Folio-specific fonts, resources, encoding and serialization | `docrender`. |
 | Document assembly and runnable integration | `tytui/demo.RenderPDF` and its CLI, including embedded/file inputs, font configuration and complete-output publication. |
 | Diagnostic SVG and pipeline experiments | Existing proof consumers and `tytui/tycli`; new integration examples belong in `tytui/demo`. |

@@ -272,5 +272,6 @@ release of construction inputs. Docrender's
 and translations, using captured scale and resolved color. It skips transparent
 glyphs, rejects partial alpha and leaves atomic composition and page paint order
 to pagelayout's traversal when used through its typography bridge. The
-[PDF demo](../../tytui/demo/README.md) exercises that selected-page integration,
-including `PDFDecorations`, after preparation closes.
+[PDF demo](../../tytui/demo/README.md) exercises selected-page integration after
+preparation closes, using the neutral `Decorations` and `FragmentGlyphs` adapters
+with `pdf.Page.Submit`. The direct fragment method remains available.

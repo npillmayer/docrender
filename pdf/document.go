@@ -64,6 +64,16 @@ func (d *Document) AddPage(width, height float64) (*Page, error) {
 // Every origin is absolute: nominal PDF font widths never advance the next
 // glyph. Positions may lie outside the page, but must be finite.
 func (p *Page) PaintGlyphs(glyphs []Glyph) error {
+	if err := p.validateGlyphs(glyphs); err != nil {
+		return err
+	}
+	p.paintGlyphs(glyphs)
+	return nil
+}
+
+// validateGlyphs only inspects bindings and geometry. In particular, EncodeGIDs
+// belongs to emission because it mutates Folio's used-glyph tracking.
+func (p *Page) validateGlyphs(glyphs []Glyph) error {
 	if p == nil || p.owner == nil {
 		return fmt.Errorf("%w: page", ErrInvalidInput)
 	}
@@ -81,8 +91,14 @@ func (p *Page) PaintGlyphs(glyphs []Glyph) error {
 			return fmt.Errorf("%w: glyph %d paint requires opaque RGB", ErrUnsupported, i)
 		}
 	}
+	return nil
+}
+
+// paintGlyphs emits preflighted glyphs in order. The in-memory Folio stream and
+// GID encoder have no error-returning operations; destination I/O is in WriteTo.
+func (p *Page) paintGlyphs(glyphs []Glyph) {
 	if len(glyphs) == 0 {
-		return nil
+		return
 	}
 	s := p.stream
 	s.SaveState()
@@ -100,7 +116,6 @@ func (p *Page) PaintGlyphs(glyphs []Glyph) error {
 	}
 	s.EndText()
 	s.RestoreState()
-	return nil
 }
 
 // FillRect paints an opaque rectangle with a top-left origin. Its extent must
@@ -108,6 +123,19 @@ func (p *Page) PaintGlyphs(glyphs []Glyph) error {
 // may lie outside the page. Paint.A must be 255. A valid zero width or height
 // is a no-op, but page, geometry and paint are still validated before returning.
 func (p *Page) FillRect(x, y, width, height float64, paint color.NRGBA) error {
+	if err := p.validateRect(x, y, width, height); err != nil {
+		return err
+	}
+	if paint.A != 255 {
+		return fmt.Errorf("%w: rectangle paint requires opaque RGB", ErrUnsupported)
+	}
+	p.fillRect(x, y, width, height, paint)
+	return nil
+}
+
+// validateRect checks the PDF-axis conversion as well as top-left geometry.
+// Paint policy is separate so neutral submissions can accept transparent fills.
+func (p *Page) validateRect(x, y, width, height float64) error {
 	if p == nil || p.owner == nil || !finite(x) || !finite(y) || !finite(width) || !finite(height) || width < 0 || height < 0 {
 		return fmt.Errorf("%w: rectangle", ErrInvalidInput)
 	}
@@ -115,18 +143,20 @@ func (p *Page) FillRect(x, y, width, height float64, paint color.NRGBA) error {
 	if !finite(bottom) || !finite(x+width) || !finite(y+height) {
 		return fmt.Errorf("%w: rectangle extent", ErrInvalidInput)
 	}
-	if paint.A != 255 {
-		return fmt.Errorf("%w: rectangle paint requires opaque RGB", ErrUnsupported)
-	}
+	return nil
+}
+
+// fillRect emits an already validated opaque rectangle without further failure
+// points. It is shared by direct calls and fully preflighted batch submission.
+func (p *Page) fillRect(x, y, width, height float64, paint color.NRGBA) {
 	if width == 0 || height == 0 {
-		return nil
+		return
 	}
 	p.stream.SaveState()
 	p.stream.SetFillColorRGB(float64(paint.R)/255, float64(paint.G)/255, float64(paint.B)/255)
-	p.stream.Rectangle(x, bottom, width, height)
+	p.stream.Rectangle(x, p.height-y-height, width, height)
 	p.stream.Fill()
 	p.stream.RestoreState()
-	return nil
 }
 
 // WriteTo serializes the current document as PDF 1.7. At least one page is

@@ -3,8 +3,9 @@
 **Status:** Backend boundary audit, reviewed 29 November 2026,
 under [REMARKS.md](REMARKS.md). The bottom adapter is implemented in
 [`docrender/pdf`](../pdf) against **Folio v0.11.0**. Fragment glyph submission is
-connected through pagelayout's implemented traversal/typography bridge and
-`PDFDecorations` to the runnable [tytui demo](../../tytui/demo/README.md).
+connected through pagelayout's implemented traversal/typography bridge and the
+neutral decoration/glyph adapters to `pdf.Page.Submit` in the runnable
+[tytui demo](../../tytui/demo/README.md). The direct PDF methods remain available.
 No display-list design is selected. See [current status](STATUS.md).
 
 ## Integration direction

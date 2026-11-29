@@ -13,6 +13,7 @@ import (
 	"github.com/npillmayer/khipu/contracts"
 	"github.com/npillmayer/khipu/dimen"
 	fontmeta "github.com/npillmayer/typography/font"
+	"github.com/npillmayer/typography/fontresource"
 )
 
 // Font is an opaque sized font binding belonging to one Document. Copies are
@@ -126,16 +127,27 @@ func (b *fontBindings) bind(instance contracts.FontInstance, unitsToBP float64) 
 	if err != nil {
 		return Font{}, fmt.Errorf("%w: font identity: %w", ErrInvalidInput, err)
 	}
+	resource := *instance.Face().(fontmeta.ResourceFace).Resource()
+	return b.bindResource(resource, info.SHA256, instance.EmSize().Points(), unitsToBP)
+}
+
+// bindResource is the common staging path for upstream instances and neutral
+// references. sha256 identifies these exact retained bytes, checked by Identify
+// or obtained from the immutable resource. No font service is retained/called.
+func (b *fontBindings) bindResource(resource fontresource.Resource, sha256 string, em, unitsToBP float64) (Font, error) {
+	if !finite(em) || em <= 0 || !finite(unitsToBP) || unitsToBP <= 0 {
+		return Font{}, fmt.Errorf("%w: retained font size or scale", ErrInvalidInput)
+	}
 	var program *fontProgram
 	for _, candidate := range b.programs {
-		if candidate.sha256 == info.SHA256 {
+		if candidate.sha256 == sha256 {
 			program = candidate
 			break
 		}
 	}
 	newProgram := program == nil
 	if newProgram {
-		r := instance.Face().(fontmeta.ResourceFace).Resource().Open()
+		r := resource.Open()
 		data, err := io.ReadAll(r)
 		r.Close()
 		if err != nil {
@@ -152,14 +164,13 @@ func (b *fontBindings) bind(instance contracts.FontInstance, unitsToBP float64) 
 			return Font{}, fmt.Errorf("%w: font has invalid em or glyph count", ErrInvalidInput)
 		}
 		program = &fontProgram{
-			sha256:   info.SHA256,
+			sha256:   sha256,
 			name:     fmt.Sprintf("F%d", len(b.programs)+1),
 			embedded: foliofont.NewEmbeddedFont(face),
 		}
 	}
 	// The retained conversion must agree with the exact program's UPEM and
 	// physical em size. This guards against a mismatched resource association.
-	em := instance.EmSize().Points()
 	scaledEm := unitsToBP * float64(program.embedded.Face().UnitsPerEm())
 	if !finite(scaledEm) || math.Abs(scaledEm-em) > em*1e-9 {
 		return Font{}, fmt.Errorf("%w: retained scale disagrees with font program", ErrInvalidInput)

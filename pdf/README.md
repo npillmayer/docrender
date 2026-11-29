@@ -7,7 +7,75 @@ shaping, line breaking, CSS traversal or atomic-box composition.
 Start with a zero-valued `Document`, call `AddPage`, paint each page, then call
 `WriteTo`. The [module example](../README.md#create-a-pdf-directly) is a complete
 font-free program. [Go examples](example_test.go) demonstrate document creation
-and glyph submission from a real retained typography fragment.
+and glyph submission from a real retained typography fragment. The
+[batch example](target_example_test.go) demonstrates the neutral target interface.
+
+## Submit neutral batches
+
+`*pdf.Page` implements [`print.Target`](../print/README.md). `Submit` consumes
+rectangle fills and positioned glyph runs in batch order, using the same PDF
+emission and font-program sharing as the direct methods. It does not infer text,
+reorder glyphs or move them by nominal font widths.
+
+This complete helper writes one already-constructed batch:
+
+```go
+package example
+
+import (
+    "io"
+
+    "github.com/npillmayer/docrender/pdf"
+    "github.com/npillmayer/docrender/print"
+)
+
+func WriteBatch(out io.Writer, batch print.Batch) error {
+    var doc pdf.Document
+    page, err := doc.AddPage(595, 842)
+    if err != nil {
+        return err
+    }
+    if err := page.Submit(batch); err != nil {
+        return err
+    }
+    _, err = doc.WriteTo(out)
+    return err
+}
+```
+
+For selected pages, pass the PDF page to both
+[`adapter/pagelayout.Decorations`](../adapter/pagelayout/README.md) and
+[`adapter/typography.FragmentGlyphs`](../adapter/typography/README.md), then use
+their callbacks with `paint/typography.WalkPage`. The bridge keeps the existing
+paragraph/atomic interleaving; page creation and finalization remain yours.
+The [tytui demo](../../tytui/demo/README.md) uses this neutral submission path for
+its embedded and file-based examples. The direct APIs below remain available.
+
+`Submit` inspects all operations and stages required fonts before changing page
+streams, document bindings, resource names or used-glyph sets. A bad later font,
+GID or paint rejects the whole batch without drawing its prefix. Earlier batches
+remain unchanged. Unknown operation kinds are rejected, and paint roles do not
+affect rendering. A zero/empty batch is a no-op on a valid page.
+
+Use `errors.Is(err, print.ErrInvalidInput)` for malformed geometry, invalid GIDs,
+bad font programs or mismatched size/scale; use `print.ErrUnsupported` for excluded
+font formats or paint. Errors include the zero-based operation index and, for
+individual glyph failures, the index within that run. Backend causes and PDF
+sentinels are preserved for `errors.Is`/`errors.As`.
+
+Opaque and transparent paint are accepted; partial alpha is rejected even for
+empty runs or zero-area fills. Transparent fills/runs, zero-area fills and empty
+runs produce no output. Geometry is still checked, but no-ink runs do not parse
+fonts, register resources or check program-specific GID bounds. Visible runs
+require the static TrueType profile described below and an em size of at least
+`0.000001` bp, the stream's serialization precision. `FontRef.UnitsToBP` must
+agree with the exact program's units-per-em and em size; it never rescales origins.
+
+The batch is borrowed only during the call. Successful submission retains private
+PDF font bytes and state, without source batches, neutral references or upstream
+services. All returned submission errors occur before effects. Emission after
+preflight uses in-memory Folio calls with no error return; destination I/O and
+partial-write handling belong to `WriteTo`.
 
 ## Paint a retained fragment
 
@@ -96,15 +164,16 @@ so nominal PDF font widths do not position subsequent glyphs.
 
 ## Fonts and paint
 
-Font faces must implement `typography/font.ResourceFace` and supply the exact
-retained binary used for their GIDs. Supported programs are static, single-face
+Direct font faces must implement `typography/font.ResourceFace`; neutral batches
+supply `print.FontRef`. Both carry the exact retained binary used for their GIDs.
+Supported programs are static, single-face
 monochrome TrueType SFNT fonts. CFF, collections, variable/color fonts and font
 containers are unsupported. The backend neither reopens a font path nor discovers
 or substitutes a font. Equal programs share document-owned resources across
 sizes and pages; full font embedding affects output size.
 
-`BindFont` reads the instance's bound scale; fragment submission uses captured
-`UnitsToBP`. After successful binding/submission, the PDF document needs no
+`BindFont` reads the instance's bound scale; fragment and batch submission use
+captured `UnitsToBP`. After successful binding/submission, the PDF document needs no
 upstream font services for painting with that binding or serialization.
 
 `PaintGlyphs` and `FillRect` require opaque `color.NRGBA` (`A: 255`). The zero

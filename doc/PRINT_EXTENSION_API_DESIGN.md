@@ -1,7 +1,8 @@
 # Print extension: pipeline mapping and output decoupling design
 
-**Status:** Planning inventory, proposed decoupling design, minimal API sketch and
-walkthroughs; no implementation or display-list representation selected.  
+**Status:** Minimal `docrender/print` value API, both conversion adapters and the
+PDF `print.Target` implemented and used by `tytui/demo`. The broader print
+extension remains planned. Display-list representation remains open.  
 **Reviewed:** 29 November 2026.  
 **Basis:** [Print extension proposal](PRINT_EXTENSION_API.md), the implemented
 [rendering pipeline](docrender_rendering_pipeline_folio_handoff.md), and
@@ -20,26 +21,48 @@ and scripting language remain open.
 Sections 1–8 inventory the current pipeline and missing contracts. Section 9
 details a possible first step: a shared drawing contract for resolved decorations
 and positioned glyphs, consumed by PDF or another output target. Section 10
-sketches the minimal Go API and its ownership and validation contracts. Section 11
-walks through filtering, recoloring and unsupported-font rejection. All names,
-signatures and package placement are proposals, not implemented APIs.
+describes the implemented minimal Go API and its ownership and validation
+contracts. Section 11 walks through filtering, recoloring and unsupported-font
+rejection. Section 9's typography/decoration adapters and PDF target are implemented;
+other output targets remain proposals. The broader page, rewrite and
+composition APIs remain unimplemented.
+
+The [print package](../print/README.md) implements `FontRef`, immutable `Op` and
+`GlyphRun` values, `Batch`, the two error sentinels and the `Target` interface.
+[Tests](../print/print_test.go) cover ownership, structural validation and neutral
+dependencies; [executable examples](../print/example_test.go) cover filtering and
+recoloring. The [typography adapter](../adapter/typography/README.md) now captures
+selected glyph ranges into batches, with [conversion and ownership tests](../adapter/typography/glyphs_test.go)
+and an [executable example](../adapter/typography/example_test.go). The
+[neutral decoration adapter](../adapter/pagelayout/README.md) supplies corresponding
+page/frame/box batches, with [tests](../adapter/pagelayout/neutral_test.go) and an
+[executable example](../adapter/pagelayout/neutral_example_test.go). Existing direct
+PDF behavior is preserved. [`pdf.Page.Submit`](../pdf/target.go) implements the
+target with complete-batch validation and staged font preparation;
+[tests](../pdf/target_test.go) cover late rejection, resource lifetime and program
+sharing, and the [two-page comparison](../adapter/pagelayout/pdf_target_test.go)
+checks drawing equivalence with the direct path. `print.Target` itself remains
+an interface, with no transaction machinery. Semantic text remains deferred.
 
 ## 1. Position in the pipeline
 
 Today, [tytui/demo](../../tytui/demo/pdf.go) receives selected pagelayout pages,
-creates a `pdf.Page`, and calls `paint/typography.WalkPage` with `PDFDecorations`
-and a glyph callback forwarding to `Page.PaintFragmentGlyphs`. Painting therefore
-goes directly into PDF streams and document-local resource state.
+creates a `pdf.Page`, and calls `paint/typography.WalkPage` with
+`adapter/pagelayout.Decorations(page)` and `adapter/typography.FragmentGlyphs(page)`.
+The adapters submit immutable batches to `Page.Submit`, which preflights each
+complete batch before updating PDF streams and document-local resource state.
+Embedded and file-based examples share this path. No whole-page capture is added.
 
-The proposed boundary would sit here:
+The implemented drawing boundary can also feed future print-page capture:
 
 ```mermaid
 flowchart TD
     A["Selected pagelayout pages"] --> B["Existing box traversal and typography bridge"]
-    B --> C["Resolved decoration graphics and positioned glyphs"]
-    C --> D["Proposed immutable print page"]
-    D --> E["Rewrite, collect and compose physical pages"]
-    E --> F["PDF playback and resource registration"]
+    B --> C["Neutral adapters: resolved print.Batch values"]
+    C --> F["PDF target: validation, drawing and resource registration"]
+    C -.-> D["Proposed immutable print page"]
+    D --> E["Proposed rewrite, collect and sheet composition"]
+    E -.-> F
     F --> G["PDF serialization"]
 ```
 
@@ -60,8 +83,9 @@ decisions or inspect the box tree.
 | --- | --- | --- |
 | [`render.FragmentResult`](../../typography/render/result.go) | Immutable glyph IDs, exact sized fonts, captured scale, positions and colors, without outline extraction | Whole-page content, page placement, rewritable paint attributes and a print-page resource-lifetime contract |
 | [`paint/typography.WalkPage`](../../pagelayout/paint/typography/paint.go) | Ordered glyph-range submissions, page translations and entry into selected atomic interiors | A consumer that captures the complete painting result instead of drawing immediately |
-| [`PDFDecorations`](../adapter/pagelayout/decorations.go) | Validation, effective continuation edges, background/border geometry and CSS-to-BP conversion | Backend-neutral delivery of the resulting graphics; its target is currently a concrete `pdf.Page` |
+| [`Decorations`](../adapter/pagelayout/neutral.go) / [`PDFDecorations`](../adapter/pagelayout/decorations.go) | Validation, effective continuation edges, background/border geometry and CSS-to-BP conversion, with neutral batch and direct PDF bindings | Broader border geometry |
 | [`Page.PaintFragmentGlyphs`](../pdf/fragment.go) | Exact glyph placement, selected-range handling, retained-font adaptation and validation | Playback of rewritten glyph paint and general page-placement transforms |
+| [`Page.Submit`](../pdf/target.go) | Ordered neutral batch playback, including rewritten colors, with whole-batch preflight and staged resources | General page-placement transforms and broader graphics capabilities |
 | [`pdf.Document` and `pdf.Page`](../pdf/document.go) | PDF streams, rectangle/glyph emission, document assembly and serialization | Backend-neutral inspection, rewriting, retained logical pages and sheet composition |
 | [`tytui/demo`](../../tytui/demo/README.md) | Real pagination, preparation release, selected-page delivery and complete-output handling | An experimental print routine inserted before PDF page creation |
 
@@ -103,12 +127,12 @@ It validates a decoration, paints its background and turns square solid borders
 into nonoverlapping rectangle bands. It already uses the effective edges of
 continued fragments and converts CSS pixels to big points once.
 
-That calculation is reusable, but the function itself cannot simply be pointed
-at a recorder: its target is a concrete `*pdf.Page`. A future separation would let
-the pagelayout adapter deliver neutral graphics after finishing decoration
-conversion. The print page would expose rectangles and resolved paint, without
-CSS border styles or continuation flags. The precise internal factoring and API
-are not selected here.
+`Decorations(print.Target)` now applies the same square-band calculation and
+delivers one complete neutral batch per callback. It is separate from the direct
+PDF path, which remains unchanged. The batch exposes resolved rectangles, colors
+and paint roles without CSS border styles, source-box handles or continuation
+flags. `pdf.Page.Submit` consumes those batches. Retained print pages and additional
+output targets remain future work.
 
 This is also where useful metadata can disappear. Page backgrounds, box shading
 and border bands all eventually become `FillRect` calls. Selective shading
@@ -116,9 +140,11 @@ suppression therefore needs a descriptive paint role assigned before that
 distinction is lost. A print extension should not reconstruct the role from
 geometry or consult CSS afterward.
 
-The current supported profile remains opaque/transparent backgrounds and square
-solid borders with a common visible color. Introducing capture does not add
-partial alpha, richer borders, images, paths or general graphics-state support.
+The direct PDF profile remains opaque/transparent backgrounds and square solid
+borders with a common visible color. Neutral conversion retains all alpha values,
+transparent and zero-area fills for inspection, with the same square solid-border
+geometry profile. This does not add PDF alpha support, richer borders, images,
+paths or general graphics-state support.
 Resolved rectangle fills and positioned glyphs already cover the existing spike;
 the larger candidate vocabulary in the proposal is not an initial prerequisite.
 
@@ -141,8 +167,8 @@ There are reusable building blocks:
 The print layer needs an explicit contract for which resources it retains and
 what remains borrowed while pages are buffered, duplicated or used in another
 output job. Stable shared resources can satisfy that contract without deep-copying
-font programs. A neutral `FontRef` could build on the existing facilities; its
-concrete form remains open.
+font programs. The implemented neutral `FontRef` builds on those facilities;
+section 10 describes its resource and ownership contract.
 
 `pdf.Font` is not that neutral reference. It belongs to one PDF document and
 points to document-local Folio embedding state. Resource association, font parsing
@@ -157,19 +183,20 @@ at explicit positions, never using Folio's nominal widths to advance subsequent
 glyphs. It adapts retained font bytes, shares identical programs within a document
 and serializes pages with their resources.
 
-Three boundaries need additional work:
+Playback and registration have three distinct concerns:
 
 1. **Rewritten glyph paint.** `PaintFragmentGlyphs` reads the colors stored in the
-   immutable result; it cannot accept rewritten colors directly. A print playback
-   adapter could reuse the lower-level `PaintGlyphs` machinery with explicit
-   edited colors and document-local font bindings. Recoloring should not require
-   changing or reconstructing the original `FragmentResult` from layout inputs.
+   immutable result; it cannot accept rewritten colors directly. `Page.Submit`
+   now consumes rewritten neutral operations with explicit edited colors and
+   document-local font bindings. Recoloring does not require changing or
+   reconstructing the original `FragmentResult` from layout inputs.
 2. **Page-placement transforms.** The fragment method supports translation.
    General scaling, rotation and clipping need additional backend support.
    Transforming glyph origins alone would not scale or rotate their shapes
    correctly. Whole-page placement must transform all its graphics consistently
    without changing the logical page's stored geometry.
-3. **Late registration.** Glyph submission already binds fonts and records usage.
+3. **Late registration.** Glyph submission binds fonts and records usage after
+   complete-batch validation. Neutral conversion itself registers nothing.
    Merely postponing `Document.WriteTo` is insufficient. Rewriting, filtering and
    physical-page selection must precede those submissions so resources reflect
    the material actually shipped.
@@ -183,12 +210,11 @@ The existing mutable PDF page and its content stream are output objects, not
 substitutes for the proposed immutable, inspectable logical print page. The print
 API should not expose their resource names, Folio types or PDF operators.
 
-For coordinates, **big points with top-left origin and downward Y are the least
-disruptive candidate**. Positioned glyph output and the public PDF drawing methods
-already use them. Decoration capture would perform its existing conversion once,
-and the PDF backend would retain responsibility for its axis convention. This is
-a coordinate recommendation, independent of the display-list representation;
-affine composition order and clip coordinates still need explicit contracts.
+Coordinates use big points with a top-left origin and downward Y throughout
+neutral drawing and the public PDF methods. Decoration conversion applies its
+CSS-to-BP conversion once, and the PDF backend applies its axis convention.
+This does not choose a display-list representation; affine composition order
+and clip coordinates still need explicit contracts.
 
 ## 7. Readiness of the motivating examples
 
@@ -266,19 +292,21 @@ separate decoration and text passes beyond those already owned by pagelayout.
 
 ### 9.1 Package placement and dependencies
 
-| Package | Proposed responsibility |
+| Package | Responsibility and status |
 | --- | --- |
-| `docrender/print` — new | Neutral drawing values, retained font references, construction/validation and the output contract |
-| `docrender/adapter/pagelayout` | Convert resolved page/frame/box decoration into neutral graphics |
-| `docrender/adapter/typography` — new | Convert selected `FragmentResult` glyph ranges into neutral glyph drawing data |
-| `docrender/pdf` | Consume neutral graphics, manage document-local PDF resources and serialize |
+| `docrender/print` — implemented | Neutral drawing values, retained font references, construction/validation and the output contract |
+| `docrender/adapter/pagelayout` — implemented | Convert resolved page/frame/box decoration into neutral batches via `Decorations`; `PDFDecorations` retains the direct PDF binding |
+| `docrender/adapter/typography` — implemented | Convert selected `FragmentResult` glyph ranges into neutral glyph batches for a caller-provided target |
+| `docrender/pdf` — implemented | `Page.Submit` consumes neutral batches, manages document-local PDF resources and serializes; direct APIs remain usable |
 | `pagelayout/paint` and `paint/typography` | Continue owning box traversal, frame attachment and paragraph/atomic interleaving |
 | `tytui/demo` | Connect the producer and chosen consumer |
 
-`print` would import neither pagelayout nor `typography/render`. It could reuse
-the shared immutable `typography/fontresource` package. The conversion adapters
-would carry the dependencies on upstream layout and rendering types. PDF would
-consume the neutral contract; no dependency from pagelayout to docrender is needed.
+`print` imports neither pagelayout nor `typography/render`; it reuses the shared
+immutable `typography/fontresource` package. The typography conversion adapter
+depends on `typography/render` and font identity, without pagelayout, a concrete
+font backend or PDF dependencies. Decoration conversion carries its upstream
+types; its package still imports PDF for the existing direct binding. PDF consumes
+the neutral contract; no dependency from pagelayout to docrender is needed.
 
 This places the proposal's drawing vocabulary in `docrender/print` without
 requiring `Page`, `Rewrite`, `Sheet` and `Sink` to be implemented immediately.
@@ -316,33 +344,31 @@ type GlyphRun struct {
 }
 ```
 
-This design would use big points, top-left origin and downward Y throughout the
+The implemented API uses big points, top-left origin and downward Y throughout the
 neutral drawing boundary. Glyph origins already include shaping offsets and
-layout placement. No advances, source text or clusters are needed. Colors would
-be resolved values, using the existing NRGBA convention rather than CSS strings.
+layout placement. No advances, source text or clusters are needed. Colors are
+resolved values using the existing NRGBA convention.
 
-`GlyphRun` would offer value accessors, with construction protecting its input
-storage. The containing operation's `WithColor` method could return a new wrapper
-sharing immutable glyph data. Rectangle operations can follow the same
-immutable-value approach. The simplest construction could copy selected numeric
-records while sharing font resources; sharing glyph storage is an optional
-internal optimization. Section 10 sketches this ownership boundary and limits
+`GlyphRun` offers value accessors, with construction copying its input records.
+The containing operation's `WithColor` method returns a new wrapper sharing
+immutable glyph data. Rectangle operations follow the same immutable-value
+approach. Font resources remain shared. Section 10 describes this ownership boundary and limits
 initial metadata to paint roles; font-substitution attribution remains later work.
 
-A single-font, single-color run is a candidate initial operation. Conversion
-would split a submitted fragment range only at existing font or color changes,
-preserving contiguous order. It would never collect matching glyphs from
+A single-font, single-color run is the initial glyph operation. Conversion
+splits a submitted fragment range only at existing font or color changes,
+preserving contiguous order. It never collects matching glyphs from
 different positions in the sequence. These boundaries are output batching
 decisions, not new glyph-cluster or CSS ownership rules.
 
 These are drawing records, not a choice of whole-page storage. A page could later
-organize them in a sequence, tree or another representation. Section 10 proposes
+organize them in a sequence, tree or another representation. Section 10 describes
 an opaque `Op` value for the initial vocabulary. Its treatment of future scoped
 graphics and the whole-page representation remain open.
 
 ### 9.3 Retained font references
 
-The conversion adapter would capture the following from each selected
+The conversion adapter captures the following from each selected
 `RetainedFont` for the current static-font pipeline:
 
 - The exact immutable resource associated with the glyph IDs.
@@ -351,8 +377,8 @@ The conversion adapter would capture the following from each selected
 - Resource identity needed for validation and sharing.
 
 The existing `ResourceFace` capability supplies the resource association. Capture
-would perform no discovery, file reopening, reshaping or outline extraction. If
-an exact retained resource is unavailable, conversion should report that limitation.
+performs no discovery, file reopening, reshaping or outline extraction. If
+an exact retained resource is unavailable, conversion reports that limitation.
 
 This makes `FontRef` independently retainable: downstream drawing does not require
 the original preparation or callable metric/scaling services. Font bytes remain
@@ -368,29 +394,47 @@ resource association design; they are not implied by this static-font proposal.
 
 ### 9.4 Producer-side conversion
 
-The neutral replacement for `PDFDecorations` would reuse its existing calculation:
+The implemented `Decorations` binding uses the existing decoration calculation:
 
 1. Validate the supplied resolved decoration.
 2. Use the effective continuation edges supplied by pagelayout.
 3. Calculate its background and border bands.
 4. Convert CSS pixels to big points once.
-5. Submit neutral rectangle operations in background-before-border order.
+5. Submit one complete batch in background-before-border order.
 
-Operations could carry modest roles such as page background, frame background,
-box background or border. These preserve useful distinctions for later filtering
-without exposing CSS boxes. Whether a background counts as “shading” would be an
-explicit print policy.
+The entry point is `func Decorations(target print.Target) paint.Decorations`.
+Backgrounds carry `RolePageBackground`, `RoleFrameBackground` or
+`RoleBoxBackground`; bands carry `RoleBorder`. These preserve useful distinctions
+for filtering without exposing CSS boxes. Whether a background counts as
+“shading” remains an explicit print policy.
 
-The typography adapter would:
+Each callback constructs its whole batch before calling the target once. It
+retains a background operation even for transparent or zero-area paint, followed
+by the positive-width sides in top, bottom, left, right order. Effective zero-width
+sides are absent regardless of their source paint. All alpha values are retained;
+conversion does not add PDF capabilities. The square-band profile requires a
+common color on positive-width solid sides, or wholly transparent sides. Mixed
+side colors and other styles wrap `print.ErrUnsupported`; invalid geometry or
+positive widths with `none`/`hidden` wrap `print.ErrInvalidInput`.
+
+Closures retain only their target. Batches contain copied numeric rectangles,
+colors and roles, not source boxes or services. Binding has no effects; nil and
+typed-nil targets are rejected on use. Conversion failure never submits a prefix.
+Target errors retain their causes, are not retried, and follow the target's
+documented preflight/emission guarantees. Earlier submissions are not rolled back.
+The [package guide](../adapter/pagelayout/README.md) shows direct callback use and
+the shared traversal with typography conversion.
+
+The implemented typography adapter does the following:
 
 1. Validate the supplied glyph range and translation.
 2. Inspect only the selected glyphs.
 3. Capture their font references.
 4. Add the supplied page translation to local glyph origins.
-5. Produce ordered glyph operations.
+5. Produce ordered glyph operations and submit one complete batch.
 
-It would not revisit line geometry, baseline placement or atomic coordinates.
-Atomic handling stays upstream; delivery might be:
+It does not revisit line geometry, baseline placement or atomic coordinates.
+Atomic handling stays upstream; delivery can be:
 
 ```text
 parent glyph operations
@@ -402,6 +446,30 @@ remaining parent glyph operations
 The output contract receives that order. It needs no `EnterAtomic`, `Paragraph`
 or `Box` operation. Conversion must consume only each supplied glyph range,
 including when the same fragment result is submitted in several parts.
+
+The implemented entry point is:
+
+```go
+func FragmentGlyphs(target print.Target) func(
+    *render.FragmentResult, render.IndexRange, float64, float64,
+) error
+```
+
+Binding retains only the target. Each call adds its big-point translation once
+and splits runs only at existing result-local font-index or color changes. It
+captures each selected font index once per call, using `font.Identify` to verify
+the retained resource association. Font services must stay stable during capture;
+completed batches retain copied records and immutable resources, not those
+services or the source result. There is no cross-call font cache.
+
+Transparent and partial-alpha glyphs stay in the batch with their resources,
+allowing later recoloring. Even transparent selected glyphs require a valid
+resource association. A valid empty range submits one empty batch without font
+queries; a nonnil zero result supports that case. Conversion failures wrap
+`print.ErrInvalidInput` with range and offending glyph/font context and never
+call the target. Target failures retain their causes and are not retried;
+target preflight and emission-failure guarantees remain target responsibilities.
+The [package guide](../adapter/typography/README.md) shows direct and bridge use.
 
 ### 9.5 Synchronous delivery and validation batches
 
@@ -429,7 +497,7 @@ object or a requirement that retained pages preserve these boundaries. The
 proposal's operation-by-operation inspection and rewriting can still work
 independently; later playback can choose its submission boundaries.
 
-The proposed target contract would specify:
+The implemented target interface specifies:
 
 - Submission order is painting order.
 - Calls are synchronous and serial for a given target.
@@ -440,8 +508,8 @@ The proposed target contract would specify:
   behavior and preserve their causes. No whole-page transaction is implied.
 
 A future capture target would collect operations and publish a complete page
-only after successful traversal. A direct PDF target could consume the same
-batches immediately. The eventual `Sink.Ship(sheet)` remains a higher-level
+only after successful traversal. The PDF target consumes those batches
+immediately. The eventual `Sink.Ship(sheet)` remains a higher-level
 operation responsible for physical-page composition and output.
 
 No context is required on every drawing operation. The existing traversal can
@@ -449,9 +517,8 @@ continue checking cancellation around synchronous submissions.
 
 ### 9.6 Application wiring
 
-The paint boundary would become independent of the selected output format. This
-is illustrative wiring; these adapter signatures and `Target` implementation do
-not exist yet:
+Both conversion adapters accept a caller-provided `print.Target`. This wiring
+is usable with a PDF page created through `Document.AddPage`:
 
 ```go
 var target print.Target = pdfPage
@@ -465,7 +532,7 @@ err := paintty.WalkPage(
 )
 ```
 
-Here `pgprint` and `typrint` denote the proposed docrender conversion adapters;
+Here `pgprint` and `typrint` denote the implemented docrender conversion adapters;
 `paintty` remains pagelayout's existing typography paint bridge. The caller still
 creates the output page with the correct dimensions and later finalizes the
 document. Choosing a capture target would change the destination while retaining
@@ -473,7 +540,7 @@ the same traversal and conversion adapters.
 
 ### 9.7 PDF target responsibilities
 
-The PDF consumer would:
+The implemented `(*pdf.Page).Submit(print.Batch) error` does the following:
 
 - Accept neutral rectangle and glyph operations.
 - Resolve `FontRef` into document-local bindings.
@@ -481,11 +548,30 @@ The PDF consumer would:
 - Emit the existing rectangle and absolute-position glyph instructions.
 - Commit font usage only for successfully emitted material.
 
-Most machinery in [`pdf/font.go`](../pdf/font.go) remains useful: retained-byte
-parsing, program sharing, scale checks and Folio adaptation. Its input would
-become the captured resource and size rather than a typography `FontInstance`.
-The `PaintFragmentGlyphs` conversion would move to the typography adapter, giving
-PDF and other consumers one conversion path.
+The common staging code in [`pdf/font.go`](../pdf/font.go) accepts retained bytes,
+size and conversion, sharing program parsing, scale checks and Folio adaptation
+between direct instances and neutral references. New programs stay private until
+every operation succeeds in preflight. Existing programs are inspected without
+encoding GIDs or changing used-glyph sets. Emission reuses the direct rectangle
+and absolute-position glyph routines after all validation succeeds. Direct API
+behavior is preserved; the demo uses both neutral adapters and this target.
+
+Each returned error identifies the offending operation and, for per-glyph
+failures, its run-local index. Errors wrap `print.ErrInvalidInput` or
+`print.ErrUnsupported`, retaining PDF sentinels and parser causes. Unknown kinds
+are rejected. Validation failure leaves page streams, published bindings,
+resource names, used-glyph sets and previous output unchanged. Emission then
+uses only in-memory Folio calls without error returns; destination I/O and its
+partial-write contract remain in `Document.WriteTo`.
+
+Opaque and transparent paint are supported. Partial alpha is rejected even for
+no-ink operations. Transparent/zero-area fills and transparent/empty runs emit
+nothing; geometry remains checked, but no-ink runs do not parse or register fonts
+or check program-specific GID bounds. Visible runs require the static TrueType
+profile, valid GIDs and matching em size/`UnitsToBP`; sizes below the stream's
+`0.000001` bp serialization precision are unsupported. The batch is borrowed for
+the call, and successful output retains private PDF resources without retaining
+the neutral input or upstream services. A zero batch is a no-op on a valid page.
 
 Generic validity and backend support remain distinct. A resolved color or font
 resource can be representable in neutral data while the current PDF backend
@@ -509,27 +595,27 @@ with resolved rectangle fills and glyphs does not choose a flat representation
 for those future features. Font-substitution highlighting still requires upstream
 provenance; the neutral boundary can carry it once available but cannot infer it.
 
-A possible first implementation step would cover neutral drawing/font values,
-the two conversion adapters, a PDF target and rewiring `tytui/demo`. Validation
-would compare existing page geometry, glyph placement, paint order and failure
-behavior, and exercise a simple inspecting consumer alongside PDF. Retained
-pages, rewriting and imposition could follow using that established boundary.
+The initial integration now covers neutral drawing/font values, both conversion
+adapters, a PDF target and `tytui/demo` wiring. Validation compares page geometry,
+glyph placement, paint order and failure behavior, and exercises inspecting
+consumers alongside PDF. Both demo examples retain identical rendered pages.
+Retained pages, rewriting and imposition could follow using this boundary.
 
-This is proposed scope for a future implementation, not implementation
-authorization. Semantic text remains deferred; display-list representation,
-general graphics-state structure and the scripting language remain open.
+The neutral values and interface portion in section 10, both conversion adapters
+and the PDF target are implemented and used by the demo. Other targets remain
+future work. Semantic text, display-list representation, general graphics-state
+structure and the scripting language remain outside the implemented scope.
 
-## 10. Minimal Go API sketch for docrender/print
+## 10. Minimal Go API for docrender/print
 
-The proposed starting point is immutable drawing values, an explicit retained
-font reference and synchronous batch submission. `print` would depend on the
-shared `typography/fontresource` package, but not on pagelayout,
+The implemented starting point is immutable drawing values, an explicit retained
+font reference and a synchronous batch-submission interface. `print` depends on
+the shared `typography/fontresource` package, but not on pagelayout,
 `typography/render` or Folio.
 
-The following declarations are signature sketches. Private fields and method
-bodies are intentionally omitted; these are not implemented or compile-ready
-package files. They refine the initial contract without selecting a display-list
-representation.
+The following declarations summarize the implemented signatures. Private fields
+and method bodies are intentionally omitted, so these excerpts are not standalone
+package files. The implementation does not select a display-list representation.
 
 ### 10.1 FontRef: retained resource and captured size
 
@@ -558,7 +644,7 @@ func (f FontRef) EmSizeBP() float64
 func (f FontRef) UnitsToBP() float64
 ```
 
-The ownership contract would be:
+The ownership contract is:
 
 - Construction copies the resource wrapper and shares its private immutable
   bytes. Replacing the caller's resource variable cannot retarget the reference.
@@ -573,14 +659,14 @@ extraction. `Valid()` means the reference was structurally constructed; backend
 acceptance, GID bounds and consistency with the program's units-per-em are checked
 when a target prepares output.
 
-The typography adapter would first validate the upstream `ResourceFace`
-association, then capture its resource, `Instance.EmSize()` in big points and
+The typography adapter first validates the upstream `ResourceFace`
+association, then captures its resource, `Instance.EmSize()` in big points and
 retained `UnitsToBP`. It must not rediscover a font. The zero `FontRef` is invalid;
 its value accessors return empty or zero values.
 
 ### 10.2 Immutable operations with typed inspection
 
-For this minimum API, `Op` would be an opaque value with typed inspection. This
+For this minimum API, `Op` is an opaque value with typed inspection. This
 refines the original proposal's illustrative `Op` interface: callers construct
 supported operations through the API rather than supplying arbitrary
 implementations whose immutability cannot be guaranteed.
@@ -730,7 +816,7 @@ preserve validation behavior: splitting a current glyph submission into several
 operations should not let an unsupported later run leave earlier runs painted
 accidentally.
 
-`Target.Submit` would promise:
+`Target.Submit` requires implementations to honor this contract:
 
 1. Calls execute synchronously and serially for a given target.
 2. Operations paint in their supplied order, following earlier successful
@@ -748,8 +834,8 @@ Cancellation can remain around submissions in the existing traversal.
 
 ### 10.6 Error contract
 
-The initial error vocabulary can remain small; these declarations stand for
-sentinel errors to be defined by a future implementation:
+The exported error vocabulary consists of two sentinel errors (initializers
+omitted here):
 
 ```go
 var (
@@ -758,8 +844,8 @@ var (
 )
 ```
 
-Constructors would wrap `ErrInvalidInput` for malformed geometry, invalid
-references or invalid operation values. Targets would use `ErrUnsupported` for
+Constructors wrap `ErrInvalidInput` for malformed geometry, invalid
+references or invalid operation values. Targets must use `ErrUnsupported` for
 excluded operation, font or paint capabilities and preserve underlying resource
 and output causes.
 
@@ -785,7 +871,7 @@ resolved decoration
     → Target
 ```
 
-For PDF, `Target` would adapt `FontRef` into document-local Folio state. For
+For PDF, `Page.Submit` adapts `FontRef` into document-local Folio state. For
 future capture, it would retain the neutral operations without registering PDF
 resources.
 
@@ -798,14 +884,17 @@ resource; it does not establish why a particular operation uses that font.
 group, and future retained pages need not preserve its boundaries. `Page`,
 `Rewrite`, placement transforms, clips, groups and sheet composition remain
 separate designs. Semantic text remains deferred, and no display-list
-representation is selected. No implementation is introduced by this sketch.
+representation is selected. The neutral value API, target interface and both
+conversion adapters and the PDF target are implemented and used by the demo;
+additional targets remain separate work.
 
 ## 11. API walkthroughs and guarantees
 
-All three cases below use the API proposed in section 10. Construction validates
+All three cases below use the API in section 10. Construction validates
 neutral drawing data; `Target.Submit` validates whether that target can render
-the complete batch before committing it. The snippets are conceptual uses of
-proposed methods, not implemented examples or a new API layer.
+the complete batch before committing it. The snippets are usage fragments, not a
+new API layer. Filtering and recoloring have executable examples in `print`;
+unsupported-font rejection is covered by the implemented PDF target's tests.
 
 ### 11.1 Suppress a background fill
 
@@ -927,12 +1016,12 @@ can succeed:
 | `NewGlyphRun` | The reference and glyph records satisfy neutral construction requirements |
 | `NewBatch(runA, runB)` | Both operations are valid immutable values |
 
-The current [PDF font profile](../pdf/font.go) excludes CFF. A proposed PDF target
-preserving that profile would reject the batch during `Submit`. The runs are
+The current [PDF font profile](../pdf/font.go) excludes CFF. The PDF target
+rejects the batch during `Submit`. The runs are
 nonempty and opaque so this example requires font use; it does not rely on a
 target inspecting fonts for no-ink operations.
 
-The target's required sequence would be:
+The target follows this sequence:
 
 1. Inspect the complete batch.
 2. Prepare and validate the required font bindings without publishing them.
@@ -951,8 +1040,8 @@ The observable result must be:
 | Source batch and font references | Unchanged |
 
 The target cannot paint run A and only then discover that run B is unsupported.
-Existing per-operation drawing methods would need complete-batch preflight
-around them. The guarantee concerns output and published resource state; it does
+The shared drawing routines run only after complete-batch preflight.
+The guarantee concerns output and published resource state; it does
 not prohibit private parsing or preparation during validation.
 
 The caller could remove run B and submit a new batch, or select a target that
@@ -980,4 +1069,5 @@ available even when a target has partially emitted output.
 
 Semantic text remains deferred. Display-list representation, whole-page
 transactions, scoped graphics and physical-sheet composition remain separate
-designs. These walkthroughs add no implementation.
+designs. The concrete PDF target implements the validation guarantee, and the
+demo now uses it without adding a page-capture or rewrite layer.

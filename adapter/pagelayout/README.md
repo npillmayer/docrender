@@ -1,10 +1,80 @@
-# Pagelayout PDF decorations
+# Pagelayout decorations
 
-`PDFDecorations` binds pagelayout's page, frame and box decoration callbacks to an
-existing `pdf.Page`. The neutral traversal chooses what to paint and when; this
-adapter translates one resolved decoration into PDF rectangle fills.
+This package converts pagelayout's resolved page, frame and box decoration into
+drawing output. The traversal chooses what to paint and when; the adapter
+completes one decoration at a time, with background before borders.
 
-## Connect a selected page
+| Binding | Output |
+| --- | --- |
+| `Decorations(print.Target)` | One immutable batch per callback, with paint roles and resolved geometry. |
+| `PDFDecorations(*pdf.Page)` | The existing direct PDF rectangle fills. |
+
+## Submit neutral decoration and glyphs
+
+Import this package as `pgprint`. Supply a target for the selected page and use
+both conversion adapters with the existing typography bridge:
+
+```go
+package example
+
+import (
+    "context"
+
+    pgprint "github.com/npillmayer/docrender/adapter/pagelayout"
+    typrint "github.com/npillmayer/docrender/adapter/typography"
+    "github.com/npillmayer/docrender/print"
+    "github.com/npillmayer/pagelayout"
+    paintty "github.com/npillmayer/pagelayout/paint/typography"
+    "github.com/npillmayer/typography/render"
+)
+
+func SubmitPage(ctx context.Context, page *pagelayout.Page,
+    orderer render.GlyphOrderer, target print.Target) error {
+    return paintty.WalkPage(ctx, page, orderer,
+        pgprint.Decorations(target), typrint.FragmentGlyphs(target))
+}
+```
+
+The [executable neutral example](neutral_example_test.go) demonstrates direct
+page/frame calls using a compiled template and an inspecting target. The
+[typography adapter](../typography/README.md) captures existing glyph ranges;
+the [bridge](../../../pagelayout/paint/typography/README.md) continues to own
+paragraph/atomic interleaving. This package introduces no new paragraph rules.
+
+Each decoration batch starts with `RolePageBackground`, `RoleFrameBackground`
+or `RoleBoxBackground`, followed by `RoleBorder` bands in top, bottom, left,
+right order. Zero-width sides are omitted, including continuation-omitted edges.
+Backgrounds and positive-width border bands remain inspectable even when
+transparent or zero-area. Partial alpha is retained without imposing PDF limits;
+the target decides its support. Filtering by role or recoloring produces new
+`print` values without retaining the input boxes.
+
+The square solid-border geometry requires a common NRGBA color on positive-width
+sides, or wholly transparent sides whose invisible RGB may differ. Other styles
+or mixed side colors return `print.ErrUnsupported` because their geometry needs
+a separate design. Geometry validation follows the rules below and returns
+`print.ErrInvalidInput`. Effective widths of zero ignore their source style/color.
+
+Each callback validates and constructs its entire batch before calling `Submit`
+once. A bad later border never submits a background prefix. Binding has no
+effects; nil and typed-nil targets are rejected when used, including for no-ink
+decoration. Target errors keep their causes and are not retried. The target owns
+complete-batch preflight and its emission-failure policy, as described by
+[`print.Target`](../../print/README.md). Earlier submissions are not rolled back.
+
+Callbacks retain only the target. Submitted batches contain copied geometry,
+colors and roles; they retain no source, layout or preparation handles. Inputs
+can be reused after each call. Use the target serially; page creation and
+finalization belong to the application.
+
+[`pdf.Page`](../../pdf/README.md#submit-neutral-batches) implements `print.Target`;
+create a page and pass it to both neutral adapters to use this path for PDF.
+The runnable [tytui/demo](../../../tytui/demo/README.md) uses this neutral path
+for embedded and file-based inputs. The direct binding below remains available;
+this package imports the PDF backend for `PDFDecorations`, while neutral
+conversion itself makes no PDF calls.
+
+## Connect a selected page directly to PDF
 
 Import this package as `pgpdf` and `pagelayout/paint/typography` as `paintty`.
 This complete helper appends one selected page to a caller-owned PDF document:
@@ -51,11 +121,11 @@ The [executable Go example](example_test.go) shows page/frame callbacks using a
 compiled template without content. For the complete load/prepare/paginate/deliver
 workflow, use the [tytui PDF demo](../../../tytui/demo/README.md) and its
 [file-based notebook](../../../tytui/demo/testdata/notebook/README.md). The demo
-connects this adapter to actual selected pages and preserves existing output on
+uses the neutral binding with actual selected pages and preserves existing output on
 failure. Paragraph painting remains governed by khipu/typography, including
 existing style-span, cluster and atomic-anchor decisions.
 
-## Mapping and supported paint
+## Geometry mapping for both bindings
 
 | Callback | Painted area and borders |
 | --- | --- |
@@ -70,7 +140,15 @@ without resolving `Geometry.RelativeTo`, adding another frame origin, or
 reinterpreting `First`/`Last`. Effective continuation edges are already resolved.
 Complete atomic interiors use the same mapping.
 
-The supported profile includes:
+Both bindings convert CSS pixels to big points by `0.75` exactly once, preserving
+top-left, Y-down coordinates. Positions are promoted to `float64` before adding
+band offsets; edge fitting and middle height use the snapshots' `float32`
+precision. Negative positions are allowed. No clipping is installed. Glyph
+callbacks keep their separate, already-converted big-point coordinates.
+
+## Direct PDF paint profile
+
+`PDFDecorations` supports:
 
 - Opaque or transparent backgrounds.
 - Square solid borders with a common opaque color on all positive-width sides,
@@ -83,36 +161,37 @@ different colors on positive-width sides,
 mixed opaque/transparent sides and unsupported nonzero border styles return
 `pdf.ErrUnsupported`. This limit is local to the PDF adapter, not the layout loader.
 
-All input geometry is in CSS pixels, top-left, Y down. Positions and extents are
-converted to big points by `0.75` exactly once; `pdf.Page.FillRect` performs the
-PDF Y-axis conversion. Negative positions are allowed. No clipping is installed.
-Glyph callbacks keep their separate, already-converted big-point coordinates.
+`pdf.Page.FillRect` performs the PDF Y-axis conversion. The neutral `Decorations`
+binding retains transparent and partial-alpha fills, leaving output capabilities
+to its target; it does not change the direct PDF profile.
 
-## Validation and ownership
+## Geometry validation and direct PDF ownership
 
-Every callback validates its entire decoration before its first fill. Coordinates,
+Every callback validates its entire decoration before output. Coordinates,
 sizes and effective border widths must be finite; sizes/widths must be nonnegative.
 Opposite border widths must fit within the corresponding rectangle extent.
 Positive effective widths with `none` or `hidden` styles are inconsistent inputs.
-Invalid geometry returns `pdf.ErrInvalidInput`; degenerate valid rectangles draw
-nothing. Invalid paint does not leave a partially drawn background.
+Invalid geometry returns `print.ErrInvalidInput` from `Decorations` or
+`pdf.ErrInvalidInput` from `PDFDecorations`. Degenerate valid rectangles draw
+nothing in PDF and remain inspectable in neutral batches. Invalid paint does
+not leave a partially drawn or submitted background.
 
 Errors preserve backend causes and add page/frame/box context. When called through
 the traversal, `paint.Error` adds the selected occurrence context. Earlier
 decorations are not rolled back. Page creation, finalization and retry/discard
 decisions belong to the caller.
 
-Closures retain only the target PDF page, consume copied records synchronously,
-and retain no source or glyph data. Keep the target valid and use its document
+Direct PDF closures retain only the target PDF page, consume copied records
+synchronously, and retain no source or glyph data. Keep the target valid and use its document
 serially. The PDF backend does not import pagelayout; the module dependency is
 confined to this integration package. Semantic text and display-list design
 remain deferred.
 
-Run the executable example from the module directory:
+Run the executable examples from the module directory:
 
 ```sh
 go test ./adapter/pagelayout -run '^Example' -v
 ```
 
-The callback example needs no fonts. Use `go test ./adapter/pagelayout` for the
+The callback examples need no fonts. Use `go test ./adapter/pagelayout` for the
 full package checks, which also use explicit sibling font fixtures.

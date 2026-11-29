@@ -1,11 +1,17 @@
 # PDF decoration adapter for pagelayout
 
-**Status:** Implemented and used by the runnable PDF demo, 29 November 2026. Completes
+**Status:** Direct PDF binding implemented, 29 November 2026. Completes
 the output side of the [traversal API proposal](box_paint_traversal_api_proposal.md)
 under [REMARKS.md](REMARKS.md). See the
 [implementation](../adapter/pagelayout/decorations.go) and
 [usage guide](../adapter/pagelayout/README.md). Semantic text and display-list
 design remain deferred. See [current status](STATUS.md).
+
+The same package also supplies `Decorations(print.Target)` for neutral batches,
+documented in the [print extension design](PRINT_EXTENSION_API_DESIGN.md#94-producer-side-conversion).
+This document describes the direct PDF binding, whose behavior remains unchanged.
+[`pdf.Page.Submit`](../pdf/target.go) now supplies the PDF target for neutral
+batches. The runnable demo uses that neutral path for both embedded and file inputs.
 
 ## Package placement and binding
 

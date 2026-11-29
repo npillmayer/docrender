@@ -1,19 +1,27 @@
-// Package pagelayout binds pagelayout's resolved decoration callbacks to the PDF
-// backend. Box ordering, paragraph playback and atomic entry remain in pagelayout;
-// this adapter draws one supplied decoration at a time.
+// Package pagelayout converts resolved page, frame and box decoration into
+// drawing output. Box ordering, paragraph playback and atomic entry remain in
+// pagelayout; this adapter handles one supplied decoration at a time.
 //
-// Import this package as pgpdf to distinguish it from the page-layout module.
-// Create a pdf.Page using the selected page's CSS dimensions multiplied by 0.75,
-// then pass [PDFDecorations] and pdf.Page.PaintFragmentGlyphs to
-// pagelayout/paint/typography.WalkPage. The caller supplies selected output and a
-// render.GlyphOrderer, keeps borrowed fonts usable, and writes the PDF document
-// after successful delivery. No live preparation session is needed for painting.
+// Import as pgprint and pass [Decorations] a print.Target for neutral immutable
+// batches. Combine its callbacks with docrender/adapter/typography.FragmentGlyphs
+// in pagelayout/paint/typography.WalkPage. Each decoration is validated and built
+// completely before one submission, with background before border operations.
+// Batches retain paint roles, all alpha values and no source/preparation handles.
+// A concrete drawing target must be supplied by the caller.
+//
+// [PDFDecorations] retains the direct PDF integration. Import as pgpdf for that
+// path, create a pdf.Page with CSS dimensions multiplied by 0.75, and pass the
+// callbacks alongside pdf.Page.PaintFragmentGlyphs to the same bridge. A PDF page
+// also implements print.Target for the neutral path. The caller owns page and
+// document lifecycle.
 //
 // Decoration geometry uses CSS pixels, top-left, Y down; the glyph callback's
-// translation is already in big points. This adapter converts decoration units
-// once and adds no frame or atomic translation. The supported paint is opaque
-// or transparent backgrounds and square solid borders with a common visible
-// color. See PDFDecorations for validation and ownership details.
+// translation is already in big points. Both adapters convert decoration units
+// once and use supplied page origins and effective continuation edges. Their
+// square solid-border profile requires a common color on positive-width sides,
+// or wholly transparent sides. PDF additionally restricts alpha to opaque or
+// transparent paint. Neither adapter chooses paragraph order, visits children
+// or adds clipping. Semantic text and display-list design remain outside scope.
 package pagelayout
 
 import (

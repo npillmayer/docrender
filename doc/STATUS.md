@@ -14,12 +14,16 @@ their names do not imply that those steps are still pending.
 
 | Boundary | Implementation and evidence |
 | --- | --- |
+| Neutral immutable drawing API | [`docrender/print`](../print/README.md) supplies captured font resources/sizes, immutable rectangle and glyph operations, recoloring, batches and a `Target` interface. Ownership, construction validation and examples are tested. |
+| Neutral glyph conversion | [`docrender/adapter/typography`](../adapter/typography/README.md) converts each selected fragment glyph range into one complete batch, capturing font resources and preserving order, colors and placement. Tests cover ownership, late capture failures, range selection and atomic interleaving. |
+| Neutral decoration conversion | [`docrender/adapter/pagelayout.Decorations`](../adapter/pagelayout/README.md) converts each page/frame/box decoration to one complete batch with background/border roles, resolved positions and effective continuation edges. Tests join both neutral adapters over actual two-page output, including atomic interiors and unused frames. |
+| PDF batch target | [`pdf.Page.Submit`](../pdf/target.go) implements `print.Target`, with complete-batch validation and staged font bindings before stream/resource changes. Tests cover late rejection without partial effects, font sharing and direct/neutral drawing equivalence over two actual selected pages. |
 | Immutable paragraph-fragment drawing result | [`typography/render.FragmentResult`](../../typography/render/result.go) captures selected glyph IDs, exact sized fonts, scale, positions, colors, line geometry and atomic anchors without outline extraction. Source/cluster data is temporary construction input. |
 | Selected box inspection | [`pagelayout/content.SelectedBox`](../../pagelayout/content/selected.go) reuses frozen snapshots, including continued containers and complete consumed atomic interiors. |
 | Required box paint traversal | [`pagelayout/paint`](../../pagelayout/paint/README.md) owns frame attachment, ordinary-block decoration/content phases and scoped atomic entry. Frames include unused receivers; source styles and effective fragment edges are preserved. |
 | Typography join | [`pagelayout/paint/typography`](../../pagelayout/paint/typography/README.md) builds fragment results, submits glyph ranges and enters selected interiors at existing atomic anchors, once each. |
-| PDF output | [`docrender/pdf`](../pdf) pairs retained font bytes with private Folio models, emits authoritative glyph positions and opaque rectangle fills, and serializes a document. [`PDFDecorations`](../adapter/pagelayout/README.md) adapts page/frame/box decoration. |
-| Runnable integration and complete output | [`tytui/demo.RenderPDF`](../../tytui/demo/pdf.go) loads, prepares, paginates, closes preparation, delivers selected pages and returns complete PDF bytes. The CLI replaces its destination only after successful generation and writing. |
+| PDF output | [`docrender/pdf`](../pdf) pairs retained font bytes with private Folio models, emits authoritative glyph positions and opaque rectangle fills, and serializes a document. Neutral adapters feed `Page.Submit`; the direct APIs remain available. |
+| Runnable integration and complete output | [`tytui/demo.RenderPDF`](../../tytui/demo/pdf.go) loads, prepares, paginates, closes preparation and sends selected decoration/glyph batches through `pdf.Page.Submit`. It returns complete PDF bytes; the CLI replaces its destination only after successful generation and writing. Embedded and file-based examples use the same neutral path. |
 | File-based experiments | The [demo](../../tytui/demo/README.md) accepts HTML, page-template HTML, separate content/template CSS and the same YAML font mappings as tycli. [`fontselection.LoadMapping`](../../tytui/fontselection/mapping.go) is shared by both callers. |
 
 The current development modules use Go 1.27.4; docrender pins Folio v0.11.0.
@@ -39,6 +43,9 @@ Local sibling replacements and explicit fixture fonts remain part of the setup.
   no clip or recascade; source-root backgrounds stay on their selected boxes.
 - Font services are borrowed while constructing/consuming fragment results.
   Successful PDF submission keeps private font bytes/state, not upstream services.
+  Neutral glyph conversion captures immutable resources and copied glyph records
+  before submission, retaining no result or live font services. It preserves all
+  alpha values; target capabilities are separate from neutral construction.
   Folio's nominal widths never override shaped placement.
 
 ## Runnable evidence
@@ -53,18 +60,33 @@ with its own paragraphs, an empty decorated atomic and explicit Hebrew fallback.
 [font tests](../../tytui/demo/fonts_test.go) and the
 [CLI notebook regression](../../tytui/demo/cmd/two-page-pdf/main_test.go) check
 serialized pages, placement, resources, input overrides and failure publication.
-The earlier implementation checks also rendered both example pages with Poppler
-and checked the PDFs with qpdf. This documentation audit does not constitute a new
-test run. [`folio-proof`](../cmd/folio-proof/main.go) remains a separate bottom-layer
+Both example PDFs pass qpdf validation and have been rendered with Poppler.
+[`folio-proof`](../cmd/folio-proof/main.go) remains a separate bottom-layer
 fixed-row proof; it is no longer the only runnable PDF evidence.
+
+The demo's neutral-adapter migration preserves both examples' page, glyph,
+atomic and continuation counts. Before/after Poppler renders are identical for
+all four pages. [Neutral-target failure tests](../../tytui/demo/neutral_test.go)
+check page/frame/box/glyph rejection without partial bytes, and
+[CLI regressions](../../tytui/demo/cmd/two-page-pdf/target_test.go) preserve existing
+output on rejection. Demo tests and race checks, plus tytui build/vet, pass.
 
 ## Implementation limits and possible follow-ups
 
 These are current limits, not an agreed next implementation sequence:
 
+- **Neutral output integration:** `print` is implemented independently of the
+  existing direct PDF path, with typography and pagelayout adapters delivering
+  glyph and decoration batches and `pdf.Page.Submit` consuming them. The demo now
+  uses this integration. The PDF target implements complete-batch preflight; the
+  value API itself does not supply transaction machinery. Retained print pages
+  and other output targets remain separate work.
+  See the [print extension design](PRINT_EXTENSION_API_DESIGN.md).
 - **Decoration coverage:** PDF paint is opaque or transparent. Partial alpha,
   different colors/styles on positive-width border sides and richer border shapes
-  are unsupported. Ordinary inline backgrounds can be retained upstream but lack
+  are unsupported. Neutral decoration batches retain all alpha values and no-ink
+  fills, while preserving the square solid-border/common-color geometry profile.
+  Ordinary inline backgrounds can be retained upstream but lack
   per-line geometry in this paint path; they are not rendered. Loader acceptance
   therefore does not imply complete PDF paint support.
 - **Font and PDF coverage:** the backend requires `ResourceFace` and static,
@@ -72,7 +94,7 @@ These are current limits, not an agreed next implementation sequence:
   existing OpenType loader. Other face associations, CFF,
   collections and variable/color fonts need separate work. Full programs are
   embedded; valid glyph-only subsetting and avoiding Folio's temporary subset work
-  remain local backend follow-ups. Glyph batching is also unimplemented.
+  remain local backend follow-ups. PDF glyph-emission batching is also unimplemented.
 - **Precision and other consumers:** the current CSS `float32` composition is an
   explicit spike choice. Preserving precise local atomic origins through page
   composition would be additional work. Existing SVG proofs share traversal
