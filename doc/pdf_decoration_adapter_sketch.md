@@ -1,11 +1,11 @@
 # PDF decoration adapter for pagelayout
 
-**Status:** Implemented for the two-page spike, 28 November 2026. Completes
+**Status:** Implemented and used by the runnable PDF demo, 29 November 2026. Completes
 the output side of the [traversal API proposal](box_paint_traversal_api_proposal.md)
 under [REMARKS.md](REMARKS.md). See the
 [implementation](../adapter/pagelayout/decorations.go) and
 [usage guide](../adapter/pagelayout/README.md). Semantic text and display-list
-design remain deferred.
+design remain deferred. See [current status](STATUS.md).
 
 ## Package placement and binding
 
@@ -176,3 +176,10 @@ unused bordered frame, a continued box, an empty decorated atomic and an atomic
 with its own paragraph, checking callback order, effective edges and PDF operators.
 Dependency checks keep pagelayout out of the PDF backend and the typography bridge
 and concrete font adapters out of this decoration package's production imports.
+
+[`tytui/demo`](../../tytui/demo/README.md) supplies the complete caller wiring:
+real HTML/CSS loading, pagination, preparation cleanup, selected-page delivery,
+both PDF callbacks and serialization. Its
+[file-based notebook](../../tytui/demo/testdata/notebook/README.md) separates content,
+page templates, their CSS and font mappings. The demo preserves existing output
+on failure; that publication policy belongs to the caller, not these callbacks.

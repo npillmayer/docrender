@@ -1,12 +1,13 @@
 # Walking the spike API through four cases
 
-**Status:** Boundary walkthrough, 28 November 2026. This follows
+**Status:** Implemented boundary walkthrough, reviewed 29 November 2026. This follows
 [REMARKS.md](REMARKS.md) and the
 [slim API](immutable_fragment_result_api_proposal.md).
 The numeric examples remain illustrative. The boundary now has implementation
 coverage in [fragment-result tests](../../typography/integration/fragment_result_test.go),
 including real fonts, source-dependent paint, atomic anchors and ownership.
-It does not select a display-list design.
+The page bridge and PDF demo also exercise the integration; see
+[current status](STATUS.md). Display-list design remains open.
 
 The separate [box-subtree walkthrough](box_subtree_paint_walkthrough.md) concerns
 decoration, stacking contexts and contained paragraph output. The examples here
@@ -105,8 +106,10 @@ pagination needs them; reconstructing semantic words across results is deferred.
 
 Evidence: [manual-prefix render fixture](../../typography/integration/prefix_manual_render_test.go),
 [current mapping policy](../../typography/render/paint_sources.go).
-Tytui's document profile currently has narrower hyphenation support than this
-independent typography fixture.
+Tytui's older `documentlayout` experiment has narrower hyphenation support than
+this independent typography fixture. The separate pagelayout typography bridge
+has [manual-replacement coverage](../../pagelayout/paint/typography/paint_test.go);
+the default PDF demo does not exercise every supported typography case.
 
 ## 4. An atomic inline box with negative advance
 
@@ -129,28 +132,28 @@ excluded line contributes no anchor. An unattached authored U+FFFC stays ordinar
 text rather than becoming a box.
 
 The bridge qualifies ID 1 by paragraph occurrence, joins matching selected child
-geometry, and composes the interior once. Its border/content offsets and choice
-of precise local-anchor versus already-composed page origin stay outside the
-result. Reuse the existing horizontal traversal to reach the selected child
-subtree, including its decoration and contained output once. `pagelayout` manages
-the supported box/context ordering algorithm; exact package and selected subtree
-access remain open. No new logical ordering of paragraph glyphs is required.
+geometry, and enters the interior once. The implemented bridge uses the child's
+already-composed CSS float32 origin; the local anchor is not added again.
+Placement policy stays outside the result. `pagelayout/paint` reaches decoration
+and contained output through `SelectedBox`, while `paint/typography` supplies
+the existing anchor sequence. No new logical ordering of paragraph glyphs is
+required.
 
 Evidence: [atomic layout](../../typography/glyphing/paragraph/atomic.go),
 [precise composition](../../tytui/documentlayout/proof_fragment_boxes.go),
 [negative-advance checks](../../tytui/documentlayout/proof_fragment_test.go).
 
-## Remaining planning boundaries
+## Integration status
 
-| Boundary | Remaining work for the spike |
+| Boundary | Current status |
 | --- | --- |
-| Resolved foreground input | Adapt page caller paint spans to the implemented simple color input; keep source mapping transient and shared. |
-| Page/atomic geometry | Bind exact selected occurrences and choose one transform/precision policy. |
-| CSS box/context traversal | Define the required stage managed by `pagelayout`, using the [context trace](css_paint_context_trace.md), while preserving existing paragraph painting; exact package placement remains open. |
-| PDF fonts | Retained glyph ranges now connect to `docrender/pdf` font pairing and explicit placement. Extend page-level evidence after occurrence composition is defined. |
+| Resolved foreground input | `paint/typography` supplies the matching group's defaults/spans to result construction; source mapping stays transient and shared. |
+| Page/atomic geometry | Selected occurrences are joined and composed CSS origins are the spike's placement authority. Extra local-anchor precision is separate future work. |
+| CSS box/context traversal | `pagelayout/paint` implements frame attachment, shared block phases and scoped atomic entry, preserving existing paragraph painting. Broader stacking/effect support is deferred. |
+| PDF fonts | Retained ranges connect to `docrender/pdf` font pairing and explicit placement. The [demo](../../tytui/demo/README.md) verifies selected pages and explicit font mappings. |
 | Deferred semantics | No new public cluster/source retention or extraction requirement. Existing upstream source ownership remains intact. |
 
 Typography regressions compare GIDs, positions, colors, selected anchors and
-lifetime after construction inputs are released. A future bridge check must
-verify the composed page occurrences. Folio must preserve final origins even
+lifetime after construction inputs are released. The implemented bridge and
+decoration integration tests verify composed page occurrences. Folio preserves final origins even
 where its nominal widths differ from shaped advances or layout spacing.

@@ -1,37 +1,38 @@
 # Minimal retained box-paint context
 
-**Status:** Planning proposal, 28 November 2026. Follows
+**Status:** Implemented snapshot boundary, reviewed 29 November 2026. Follows
 [REMARKS.md](REMARKS.md), the [pipeline trace](css_paint_context_trace.md) and the
-agreed relaxed paragraph painting rules. Selected-box inspection is implemented;
-paint-order implementation and display-list design remain open. Semantic text
-output remains deferred.
+agreed relaxed paragraph painting rules. Selected-box inspection, neutral box
+traversal and its typography/PDF connections are implemented. Semantic text,
+broader stacking/effects and display-list design remain deferred. See
+[current status](STATUS.md).
 
-The proposed boundary is a read-only view of selected box subtrees over the existing
+The implemented boundary is a read-only view of selected box subtrees over the existing
 page, content and fitted-fragment snapshots. It supplies box relationships,
 decoration, context membership where applicable, and contained paragraph output.
 Paragraphs retain their existing horizontal glyph/atomic traversal and resolved
 paint. No additional glyph-level ordering or source-element association is required.
 
 The [box-subtree walkthrough](box_subtree_paint_walkthrough.md) illustrates this
-scope. `pagelayout` manages the required ordering algorithm; its exact package
-placement remains open, without a pluggable paint-order interface.
+scope. `pagelayout/paint` manages the required reduced ordering algorithm,
+without a pluggable paint-order interface.
 
 The [selected-box Go API](selected_box_subtree_api_proposal.md) supplies a small
 fragment-scoped inspection handle over these snapshots. It adds no glyph-level
 requirements or paint-order algorithm.
 
-The [minimal box traversal sketch](box_paint_traversal_sketch.md) proposes the
-next step: frame attachment, ordinary-block decoration/content phases, and entry
-into atomic interiors through existing paragraph anchors. These are planning
-rules; no traversal implementation or display-list representation is chosen.
+The [minimal box traversal sketch](box_paint_traversal_sketch.md) documents the
+implemented frame attachment, ordinary-block decoration/content phases and entry
+into atomic interiors through existing paragraph anchors. No display-list
+representation is chosen.
 
-## Information to expose
+## Exposed information
 
-| Information | Minimum content | Reuse and remaining work |
+| Information | Minimum content | Current use and limits |
 | --- | --- | --- |
-| Receiver attachment | Selected page/frame identity and order; ordered branch-fragment placements; each selected root's receiver. | Reuse `Page`, `PageFrame` and their fragments. Define shared receiver context/overflow rules rather than copying template CSS. |
+| Receiver attachment | Selected page/frame identity and order; ordered branch-fragment placements; each selected root's receiver. | Reuse `Page`, `PageFrame` and their fragments. Finish frames in catalog order, with shared ordinary-root phases and no implicit clip or recascade. |
 | Selected box relationships | Qualified box occurrence, structural parent/ordered children, and relevant box role. | `SelectedRoot`, `Selected` and `SelectedBox.Children` expose the selected projection using existing snapshots and `Box.Info()`. Carry the parent path during inspection; no second tree is needed. |
-| Paint-context participation | Enclosing context, whether a box establishes one, and its order/stack level where supported. | Derive current facts from box roles and the admitted profile once receiver policy is defined. General `z-index` and effect support remain deferred; no speculative per-box fields are required now. |
+| Paint-context participation | Box roles sufficient for frame scopes, ordinary-block phases and local atomic interiors. | Derive the current rules from existing roles/profile. No general context graph or stack-level fields are retained; authored `z-index` and effects remain deferred. |
 | Decoration and placement | Resolved box paint, this occurrence's geometry/coordinate parent and effective fragment edges. | Reuse `FitContainer`, geometry, used values and source paint, including consumed atomic interiors. |
 | Contained paragraph output | Selected paragraph occurrence, owning box/group and resolved placement. | Reuse `FragmentID`, `FitParagraph` and typed inspection. Replay the completed horizontal output under the existing relaxed rules. |
 | Inline child subtree attachment | Selected parent paragraph/local atomic ID, corresponding box occurrence and selected interior. | Reuse `GroupInput.Occurrences`, `ParentAtomic` and atomic anchors. The interior includes box decoration even when it contains no glyphs. |
@@ -92,8 +93,9 @@ so only selected attachments participate.
 
 Composition retains one coordinate authority. Child paragraph origins already
 include receiver composition; adding the local anchor to them again is incorrect.
-The existing precision choice between local float64 anchors and CSS float32 origins
-remains a placement question, independent of glyph-level CSS ordering.
+The implemented bridge uses composed CSS float32 origins and local float64 glyph
+offsets. Preserving extra local-anchor precision through page composition would
+be a separate extension, independent of glyph-level CSS ordering.
 
 ## Read-only access and ownership
 
@@ -114,24 +116,21 @@ The typed adapter keeps typography dependencies out of root/content/template.
 No new glyph-result construction handshake or CSS association payload is required.
 
 Holding Box handles also retains existing source text privately. Semantic text
-remains deferred as an output requirement; this proposal does not require stripping
+remains deferred as an output requirement; this boundary does not require stripping
 current snapshots or exporting their text. Existing borrowed-font lifetime
 obligations remain unchanged. Painting needs no live preparation session or fitter.
 
-## Remaining box-level decisions
+## Implemented rules and deferred extensions
 
-- Use selected subtree access for continuing containers and all consumed atomic
-  interiors. Each selected decoration and paragraph output
-  contributes once; traversing ancestor structure does not duplicate that output.
-- Define page/frame paint contexts, content attachment and overflow behavior for
-  the flat template profile, including template-page versus content-root paint.
-- Specify the supported box-decoration/content phases while preserving the agreed
-  paragraph behavior. Context hierarchy, structural order and coordinate hierarchy
-  must not be conflated.
-- Keep ordinary inline backgrounds and richer effects outside the simple painting
-  target. Their future geometry or CSS rules are not prerequisites for this spike.
-- Retain additional stacking/effect facts at the original style boundary only when
-  those features are admitted. The current profile does not require general z-index.
+Selected subtree access includes continuing containers and consumed atomic
+interiors. The neutral walker paints each selected decoration and paragraph once,
+using shared ordinary-block decoration/content phases within each frame. It
+finishes frames in catalog order, retains source-root paint on the selected box,
+and adds neither an implicit clip nor new CSS ancestry. The typography bridge
+enters atomic interiors at existing anchors. These rules are exercised by the
+[PDF demo](../../tytui/demo/README.md).
 
-These questions concern box subtrees and their placement in painting contexts.
-No paint-order implementation or backend operation representation is chosen here.
+Ordinary inline backgrounds still lack per-line paint geometry. General stacking
+levels and richer effects need resolved facts from the original style boundary
+if admitted later. They are deferred extensions, not missing metadata for the
+current spike. Display-list representation remains undecided.

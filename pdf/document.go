@@ -15,7 +15,7 @@ import (
 var (
 	// ErrInvalidInput identifies invalid geometry, GIDs or resource bindings.
 	ErrInvalidInput = errors.New("pdf: invalid input")
-	// ErrUnsupported identifies input outside the initial font/paint profile.
+	// ErrUnsupported identifies input outside the supported font/paint profile.
 	ErrUnsupported = errors.New("pdf: unsupported by initial backend profile")
 )
 
@@ -27,7 +27,8 @@ type Document struct {
 	fonts []*fontProgram
 }
 
-// Page is created by Document.AddPage. Its zero value is invalid. Do not copy it.
+// Page belongs to the Document that created it through [Document.AddPage].
+// Its zero value is invalid. Do not copy it; use it and its owner serially.
 type Page struct {
 	owner         *Document
 	width, height float64
@@ -37,7 +38,8 @@ type Page struct {
 
 // Glyph is one selected GID and its final baseline origin in page coordinates.
 // Font and Color are explicit for every glyph; neither has an implicit default.
-// Color.A must be 255 in this first profile. ID 0 explicitly paints .notdef.
+// X/Y use big points, top-left, Y down, including shaping offsets.
+// Color.A must be 255. ID 0 explicitly paints .notdef.
 type Glyph struct {
 	Font  Font
 	ID    uint32
@@ -47,6 +49,7 @@ type Glyph struct {
 
 // AddPage appends a page. Dimensions must be finite and within [0.000001, 14400]
 // bp: the serialization precision through the PDF 1.7 default user-space limit.
+// An invalid request wraps [ErrInvalidInput] without adding a page.
 func (d *Document) AddPage(width, height float64) (*Page, error) {
 	if d == nil || !finite(width) || !finite(height) || width < 1e-6 || height < 1e-6 || width > 14400 || height > 14400 {
 		return nil, fmt.Errorf("%w: page dimensions", ErrInvalidInput)
@@ -101,7 +104,9 @@ func (p *Page) PaintGlyphs(glyphs []Glyph) error {
 }
 
 // FillRect paints an opaque rectangle with a top-left origin. Its extent must
-// be finite and nonnegative. A zero width or height is a no-op.
+// be finite and nonnegative. Coordinates and extents use big points; positions
+// may lie outside the page. Paint.A must be 255. A valid zero width or height
+// is a no-op, but page, geometry and paint are still validated before returning.
 func (p *Page) FillRect(x, y, width, height float64, paint color.NRGBA) error {
 	if p == nil || p.owner == nil || !finite(x) || !finite(y) || !finite(width) || !finite(height) || width < 0 || height < 0 {
 		return fmt.Errorf("%w: rectangle", ErrInvalidInput)
@@ -127,7 +132,7 @@ func (p *Page) FillRect(x, y, width, height float64, paint color.NRGBA) error {
 // WriteTo serializes the current document as PDF 1.7. At least one page is
 // required. Repeated calls and later painting are supported; each call builds
 // a fresh PDF object graph. Font resources include use across all current pages;
-// the initial adapter embeds the original font programs in full.
+// the backend embeds the original font programs in full.
 //
 // The caller owns the writer. An I/O failure may leave partial output there;
 // the Document remains usable for retry with a fresh destination. No files
@@ -179,6 +184,8 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 	return n, nil
 }
 
+// normalizeDescriptor converts Folio's design-unit descriptor metrics to PDF's
+// 1000-em convention. These values describe the font; they never place glyphs.
 func normalizeDescriptor(desc *core.PdfDictionary, f *fontProgram) {
 	face := f.embedded.Face()
 	scale := 1000 / float64(face.UnitsPerEm())
@@ -191,6 +198,8 @@ func normalizeDescriptor(desc *core.PdfDictionary, f *fontProgram) {
 	desc.Set("FontBBox", core.NewPdfArray(core.NewPdfReal(float64(b[0])*scale), core.NewPdfReal(float64(b[1])*scale), core.NewPdfReal(float64(b[2])*scale), core.NewPdfReal(float64(b[3])*scale)))
 }
 
+// checkedWriter turns a silent short write into an error at the serialization
+// boundary so callers cannot mistake truncated output for a complete document.
 type checkedWriter struct{ io.Writer }
 
 func (w checkedWriter) Write(p []byte) (int, error) {

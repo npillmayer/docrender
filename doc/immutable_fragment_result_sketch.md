@@ -1,11 +1,12 @@
 # Immutable glyph fragment result
 
-**Status:** Working direction for the two-page PDF spike, 28 November 2026.
+**Status:** Implemented and integrated in the two-page PDF spike, 29 November 2026.
 [REMARKS.md](REMARKS.md) sets the priorities: module responsibilities, useful
 positioned-glyph output and simple print paint. Semantic text is deferred.
 The [Go API](immutable_fragment_result_api_proposal.md) is implemented in
-`typography/render`. This sketch records its ownership contract; page composition
-and display-list decisions remain open.
+`typography/render`. This sketch records its ownership contract. The pagelayout
+bridge and PDF demo are implemented; display-list design remains open. See
+[current status](STATUS.md).
 
 ## Purpose and scope
 
@@ -109,14 +110,15 @@ Copy local border origins from `Fragment.AtomicPlacements()`. A knot's advance
 is not the border origin; signed margins can produce negative advances and
 decreasing X positions. Preserve traversal order and selected-line membership.
 
-The bridge binds anchors to selected child boxes/interior paragraphs and
-retains border/content offsets. It must avoid duplicate child traversal and
-choose one authoritative transform path. Current pagelayout CSS float32
-composition and precise local float64 anchors require an explicit precision
-contract; adding both origins is not valid.
+The implemented `pagelayout/paint/typography` bridge binds anchors to selected
+child boxes/interior paragraphs and enters each interior once. Placement uses
+pagelayout's already-composed CSS float32 origins; local glyph offsets retain
+float64 big points. The anchor controls entry and is not added again to the
+child's origin. Preserving extra local-anchor precision through page composition
+is a possible later extension.
 
 CSS box/context paint traversal is a required, separately encapsulated algorithm
-managed by `pagelayout`, with exact package placement still open. Its
+implemented in `pagelayout/paint`, with a separate typography bridge. Its
 [structural inputs](css_paint_context_trace.md) concern selected subtrees,
 decoration and receiver attachment. Paragraphs retain existing horizontal painting;
 no new glyph-level CSS ordering metadata is required. Display-list choices remain

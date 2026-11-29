@@ -24,6 +24,9 @@ type Font struct {
 	size    float64
 }
 
+// fontProgram owns one document's embedding state for an exact binary, shared
+// across sized Font bindings. name is its PDF resource name; used distinguishes
+// a merely bound program from one referenced by painted glyphs.
 type fontProgram struct {
 	sha256   string
 	name     string
@@ -84,6 +87,8 @@ func removeSubsetTag(dict *core.PdfDictionary, key string) {
 // across sizes and provenance records. The size remains part of each binding.
 // BindFont reads the instance's already-bound scale, but never calls Face.Scale
 // or Face.Metrics. Painting and writing need no upstream font services afterward.
+// The program must satisfy the package's static TrueType profile and agree with
+// the instance's size/scale. Failure publishes no binding or resource name.
 func (d *Document) BindFont(instance contracts.FontInstance) (Font, error) {
 	if d == nil || !instance.Valid() {
 		return Font{}, fmt.Errorf("%w: document or font instance", ErrInvalidInput)
@@ -110,6 +115,9 @@ func (d *Document) stageFonts() fontBindings {
 	return fontBindings{owner: d, programs: d.fonts[:len(d.fonts):len(d.fonts)]}
 }
 
+// bind uses an explicit font-unit-to-big-point conversion so fragment submission
+// can use captured scale without querying a borrowed scale service again. New
+// programs remain staged until the caller commits a successful bind/draw call.
 func (b *fontBindings) bind(instance contracts.FontInstance, unitsToBP float64) (Font, error) {
 	if !instance.Valid() || !finite(unitsToBP) || unitsToBP <= 0 {
 		return Font{}, fmt.Errorf("%w: retained font instance or scale", ErrInvalidInput)

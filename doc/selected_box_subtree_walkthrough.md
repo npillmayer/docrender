@@ -1,9 +1,11 @@
 # Selected box inspection across pages and inline interiors
 
-**Status:** Boundary walkthrough, 28 November 2026. Uses the implemented
+**Status:** Boundary walkthrough, reviewed 29 November 2026. Uses the implemented
 [SelectedBox API](selected_box_subtree_api_proposal.md). The selected layouts and
 coordinates below are illustrative, not generated fixtures. Semantic text and
-display-list design remain deferred.
+display-list design remain deferred. The [traversal](box_paint_traversal_sketch.md)
+and [PDF demo](../../tytui/demo/README.md) now exercise these boundaries; see
+[current status](STATUS.md).
 
 The style-span, glyph-cluster, ordering and related horizontal decisions already
 belong to the interplay of `khipu` and `typography`. Their existing behavior is
@@ -150,9 +152,10 @@ container offsets again when using that published paragraph origin.
 
 Converting `(112,93)` CSS pixels gives `(84,69.75)` big points for paragraph
 placement. Paragraph-local typography output is already in big points and keeps
-its existing offsets. This numerical example does not choose between the existing
-CSS-summary and precise local-anchor composition paths; their precision contract
-remains open, and either path must apply each offset once.
+its existing offsets. The implemented page traversal uses these composed CSS
+float32 origins. It does not add a separate local atomic-anchor translation;
+preserving additional local-anchor precision through page composition is future
+work. The inspection API itself remains independent of that consumer policy.
 
 ## Contract checks and limits
 

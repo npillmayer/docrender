@@ -1,10 +1,11 @@
 # Folio PDF backend boundary for the two-page spike
 
-**Status:** Boundary brief and first implementation audit, 28 November 2026,
+**Status:** Backend boundary audit, reviewed 29 November 2026,
 under [REMARKS.md](REMARKS.md). The bottom adapter is implemented in
 [`docrender/pdf`](../pdf) against **Folio v0.11.0**. Fragment glyph submission is
-connected; selected page composition and CSS paint traversal remain planning
-work. No display-list design is selected.
+connected through pagelayout's implemented traversal/typography bridge and
+`PDFDecorations` to the runnable [tytui demo](../../tytui/demo/README.md).
+No display-list design is selected. See [current status](STATUS.md).
 
 ## Integration direction
 
@@ -30,7 +31,7 @@ by the first implementation.
 | Selected GIDs and shaped advances/offsets | User-chosen shaper through the existing typesetter. |
 | Final line/knot spacing, baselines and glyph/atomic origins | Layout and shared retained rendering traversal. |
 | Resolved foreground and supported box paint | Rendering inputs and the separate paint algorithm. |
-| CSS box/context paint traversal | Required algorithm managed by `pagelayout`; preserve relaxed paragraph painting. Exact package placement remains open. |
+| CSS box/context paint traversal | Implemented reduced algorithm in `pagelayout/paint`, with `paint/typography` joining existing paragraph output and atomics. Relaxed paragraph painting remains authoritative. |
 | Pairing a retained font with its exact binary and Folio model | `docrender`. |
 | PDF resource names, used-glyph sets, encoding/subsetting state | `docrender` backend integration and Folio. |
 | Serialization and output finalization | PDF backend. |
@@ -79,7 +80,7 @@ for its internal PDF font structures, but must not replace shaped spacing,
 kerning, mark placement or layout justification. Do not ask Folio to shape or
 remeasure the text.
 
-The first experiment can explicitly position each glyph. If a later encoding
+The implementation explicitly positions each glyph. If a later encoding
 batches glyphs or adjusts a text pen, it must be demonstrably equivalent to the
 stored origins and use authoritative upstream advances where advances are
 needed. Adjacent offset origins alone are not a general reconstruction of
@@ -153,9 +154,10 @@ the output writer; an I/O error may leave partial bytes and requires a fresh
 destination for retry. The proof command serializes to memory before opening
 its output file. These rules remain separate from fragment construction errors.
 
-The only paint primitives in this step are glyphs and opaque filled rectangles.
-The adapter has no tree traversal, atomic callback, style resolution or general
-graphics-state API. Those boundaries remain open.
+The backend paint primitives are glyphs and opaque filled rectangles. Tree
+traversal and atomic entry are implemented in pagelayout; resolved decorations
+are adapted separately by `docrender/adapter/pagelayout`. The PDF backend performs
+no style resolution. A general graphics-state API remains deferred.
 
 ## Semantic text and richer output are deferred
 
@@ -172,7 +174,7 @@ Images, rich compositing, advanced font formats and broad PDF conformance
 profiles do not drive this first contract. Unsupported cases should be handled
 under an explicit accepted profile; the initial test document can stay simple.
 
-## Evidence and remaining integration work
+## Backend and full-pipeline evidence
 
 [`pdf` tests](../pdf/document_test.go) inspect final page streams for exact
 origins, GIDs, sizes and colors; verify resource sharing, byte-for-byte original
@@ -187,25 +189,26 @@ late failure/retry, captured-scale use and collection of upstream services.
 paragraph preparation/layout, `BuildFragmentResult` and `PaintFragmentGlyphs`, without outline
 extraction. Both pages were rendered with Poppler and inspected; `qpdf --check`
 reported no syntax or stream-encoding errors. This demonstrates the bottom
-boundary with fixed rows, not the full page-layout rendering spike.
+boundary with fixed rows. The full page-layout spike is now implemented in
+[`tytui/demo`](../../tytui/demo/README.md), with embedded defaults and
+[separate file inputs](../../tytui/demo/testdata/notebook/README.md).
 
-Verify that two selected pages contain the expected glyphs, positions and
-foreground/box paint; that selected atomic interiors are composed once; that
-the embedded program matches the upstream GIDs; and that repeated font use
-has a coherent document resource lifetime.
-
-Use RTL marks, a ligature and spacing that differs from nominal advances to
-check placement authority. Keep failures in font pairing, resources and output
-distinct from completed glyph-result construction. Source text extraction is
-not part of this acceptance check.
+The [decoration integration test](../adapter/pagelayout/integration_test.go)
+checks selected two-page output, effective edges, atomic interiors and PDF
+operators after preparation closes. Demo tests cover actual pagination, supplied
+HTML/template/CSS files and complete-output publication. Its
+[font-mapping tests](../../tytui/demo/fonts_test.go) check emitted programs and
+GIDs for explicit style rules and coverage fallback. Backend and typography
+regressions retain the RTL/mark, ligature and non-nominal-spacing checks.
+Source text extraction remains outside acceptance.
 
 See the [pipeline handoff](docrender_rendering_pipeline_folio_handoff.md),
 [fragment API](immutable_fragment_result_api_proposal.md) and
 [page boundary inventory](pagelayout_painter_boundary_inventory.md) for the
-other responsibilities. Selected page composition remains a planning boundary;
-the completed connector supplies neither the CSS ordering algorithm managed by
-`pagelayout` nor a display-list design. The
-[context trace](css_paint_context_trace.md) records the upstream retention work.
+other responsibilities. Selected page composition and the reduced CSS box
+ordering algorithm are implemented in pagelayout; neither belongs to the PDF
+connector. The [context trace](css_paint_context_trace.md) records the reused
+upstream snapshots. Display-list design remains open.
 
 That work concerns selected box subtrees, decoration and supported context rules.
 Paragraphs retain their existing horizontal traversal and resolved paint. No

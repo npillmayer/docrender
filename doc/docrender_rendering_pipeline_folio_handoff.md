@@ -1,14 +1,15 @@
 # docrender: rendering responsibilities for the two-page spike
 
-**Status:** Planning handoff, revised 28 November 2026 under
-[REMARKS.md](REMARKS.md). The target is a straightforward two-page PDF with
-simple paint. The bottom Folio adapter is now implemented in
+**Status:** Implemented pipeline handoff, reviewed 29 November 2026 under
+[REMARKS.md](REMARKS.md). The straightforward two-page PDF with simple paint is
+runnable in [tytui/demo](../../tytui/demo/README.md). The Folio adapter is implemented in
 [`docrender/pdf`](../pdf), along with the slim fragment result in
 [`typography/render`](../../typography/render/result.go). `Page.PaintFragmentGlyphs`
 now connects them with explicit glyph ranges and translations. Pagelayout's neutral
 traversal and typography bridge supply supported box order and atomic composition;
-`docrender/adapter/pagelayout` supplies PDF decoration. Document-level delivery and
-display-list design remain separate.
+`docrender/adapter/pagelayout` supplies PDF decoration. Tytui's caller owns
+document-level delivery and complete-output publication. Display-list design
+remains open; see [current status and remaining work](STATUS.md).
 
 ## Objective
 
@@ -23,7 +24,7 @@ existing horizontal glyph/atomic traversal, settled positions and resolved color
 No glyph-level CSS ownership, logical reordering or source-element association is
 required by the page paint boundary.
 
-The pipeline under discussion is:
+The implemented pipeline is:
 
 ```text
 completed pagelayout pages and selected paragraph fragments
@@ -35,8 +36,7 @@ completed pagelayout pages and selected paragraph fragments
         required supported CSS paint traversal
           (pagelayout/paint and paint/typography)
                          ↓
-            backend-neutral painting boundary
-             (display-list design open)
+       backend-neutral decoration/glyph callbacks
                          ↓
       docrender PDF adapter and font/resource pairing
                          ↓
@@ -59,11 +59,12 @@ the current practical scope and do not create new renderer requirements.
 | Shaping, line breaking and local geometry | Existing typography/khipu and layout stages. |
 | Pagination, selected occurrences and receiving frames | `pagelayout`. |
 | Shared retained glyph traversal | Implemented in `typography/render`, sharing placement and paint-mapping algorithms with outline proofs. |
-| Paragraph/page association and atomic child composition | Bridge between page output and rendering inputs. |
+| Paragraph/page association and atomic child composition | `pagelayout/paint` resolves selected box placement; `paint/typography` joins existing glyph anchors to selected interiors. |
 | Supported CSS box/context paint traversal | Neutral `pagelayout/paint` traversal and separate `paint/typography` bridge implemented. Paragraph painting keeps its existing rules. |
 | PDF page/frame/box decoration | `docrender/adapter/pagelayout.PDFDecorations`, bound to an existing PDF page. |
 | Folio-specific fonts, resources, encoding and serialization | `docrender`. |
-| Diagnostic SVG and pipeline experiments | Existing proof consumers and `tytui/tycli`. |
+| Document assembly and runnable integration | `tytui/demo.RenderPDF` and its CLI, including embedded/file inputs, font configuration and complete-output publication. |
+| Diagnostic SVG and pipeline experiments | Existing proof consumers and `tytui/tycli`; new integration examples belong in `tytui/demo`. |
 
 CSS paint traversal stays outside `docrender` and is not inferred from glyph
 traversal. It is an integral pipeline requirement; no pluggable paint-order
@@ -90,12 +91,13 @@ pagination and source paint remains in its current stages.
 
 ## First print profile
 
-Start with positioned text in existing page-template frames and the simple
-solid paint needed by the example. Keep the typography cases meaningful:
-font changes, RTL/marks, ligatures, selected replacements and atomic placement
-must retain their existing geometry and supported foreground behavior.
+The demo uses positioned text in existing page-template frames and the supported
+solid paint. Existing typography and bridge regressions cover font changes,
+RTL/marks, ligatures, selected replacements and atomic placement, preserving
+their existing geometry and supported foreground behavior.
 
-A concrete fixture should declare the small box-paint subset it exercises.
+The [embedded fixture and file-based notebook](../../tytui/demo/README.md) declare
+the small box-paint subset they exercise.
 Ordinary inline backgrounds are outside this simple painting target; their
 per-line geometry remains deferred. They do not justify new glyph-level paint
 associations or approximating backgrounds by glyph ink bounds.
@@ -108,10 +110,11 @@ claim of general HTML/CSS fidelity.
 
 ## Required paint traversal and retained context
 
-The working owner is `pagelayout`, following the last section of REMARKS. Specify
-the algorithm's inputs and ordering obligations before fixing its package and
-boundary details. It needs selected box subtrees, resolved decoration, contained
-paragraph occurrences, atomic child bindings and the supported context rules.
+The owner is `pagelayout/paint`, following the last section of REMARKS. It consumes
+selected box subtrees, resolved decoration and paragraph occurrences. Its
+`paint/typography` bridge connects atomic anchors and completed glyph results.
+The reduced algorithm and package boundaries are implemented; general stacking
+contexts and additional effect rules remain deferred.
 
 Important cases include decorated blocks containing paragraphs, selected inline
 box interiors and page/frame attachment. A stacking context occupies a place in
@@ -135,7 +138,7 @@ Neutral tests cover frame attachment, continued boxes and nested atomic interior
 the typed bridge submits existing glyph ranges around atomic anchors. Display-list
 design remains open.
 
-The [traversal API proposal](box_paint_traversal_api_proposal.md) sketches the
+The [traversal API note](box_paint_traversal_api_proposal.md) documents the
 package split and a concrete `WalkPage` entry point with synchronous decoration
 and paragraph callbacks. The typed bridge uses existing glyph results and atomic
 anchors; it adds no further glyph-order policy or display-list design.
@@ -146,7 +149,7 @@ the existing PDF rectangle primitive. Its first profile uses opaque or transpare
 backgrounds and common-color square borders with effective per-side widths.
 The implemented restriction is local to that adapter, not to upstream loading.
 
-The eventual painting boundary stays backend-neutral. Flat/nested display-list
+The callback boundary is backend-neutral. Flat/nested display-list
 representation, operation types, graphics-state encoding and replay interfaces
 remain open.
 
@@ -163,12 +166,13 @@ page origin in big points = 0.75 × (F + G) + q
 Do not rescale q or add already-composed ancestor edges again. Logical allocation
 is not an instruction to clip glyph overhang.
 
-The bridge qualifies atomic IDs by paragraph occurrence and retains geometry
-from the matching selected child layout. It chooses one authoritative path
-between precise local-anchor composition and already-composed child origins,
-including their precision contract. It adds content-edge offsets once and
-visits each included interior once. The glyph result owns no child tree or
-drawing callback.
+The bridge qualifies atomic IDs by paragraph occurrence and uses the matching
+selected child layout. The spike uses already-composed CSS float32 origins for
+boxes and paragraphs, retaining local glyph offsets in float64 big points.
+Content edges are already included; the local atomic anchor controls entry, not
+another translation. Each included interior is visited once. Preserving additional
+local-anchor precision through composition is future work. The glyph result owns
+no child tree or drawing callback.
 
 ## Font integration and PDF output
 
@@ -181,7 +185,7 @@ Folio may need nominal widths, descriptors and other font data for its own
 encoding/subsetting machinery. Those requirements remain in `docrender`.
 They neither replace chosen glyphs nor determine a new pen trajectory.
 The backend must reproduce the authoritative final origins; explicit glyph
-placement is sufficient for the first experiment.
+placement is implemented for the spike.
 
 The [pinned backend audit](folio_pdf_backend_integration_brief.md#pinned-backend-audit-and-local-adaptation)
 and first adapter establish glyph-only registration, resource publication and
@@ -200,41 +204,41 @@ Font machinery may create incidental metadata, but it does not set semantic
 acceptance criteria or require a retained text subsystem. Do not invent Unicode
 from GIDs. Later semantic output needs an explicit, separately scoped contract.
 
-## Planning sequence and evidence
+## Completed integration and evidence
 
-Implementation proceeds bottom up: step 5 below has a working adapter and fixed
-two-page proof, and step 2 has a tested typography result sharing traversal with
-outline proofs. The proof submits those results directly to the PDF adapter.
-The traversal bridge now connects selected page occurrences to glyph ranges and
-atomic interiors. The decoration adapter's integration test renders two frozen
-pages through that traversal, including a continued box and atomic interiors.
-Document assembly remains caller-owned; the proof command's fixed row placement
-is not a page paint algorithm.
+The bottom-up sequence is complete for the agreed spike: Folio font pairing and
+explicit glyph placement, the immutable fragment result, selected-box inspection,
+neutral traversal, typography/atomic joining and PDF decorations are connected.
+The [demo implementation](../../tytui/demo/pdf.go) is the document-level caller.
+It paginates actual content, requires complete selected output, closes preparation,
+delivers each selected sequence through `Shipout`, creates appropriately sized
+PDF pages and serializes the completed document.
 
-1. Choose a simple two-page fixture and document its supported print paint.
-2. **Fragment result implemented:** capture local glyph/anchor geometry and solid
-   color, preserving borrowed-font lifetime and releasing construction inputs.
-   **PDF connector implemented:** submit explicit glyph ranges/translations,
-   stage resource bindings, and release result/font services after submission.
-3. **Selected-box inspection implemented:** expose selected containers, paragraph
-   groups and atomic interiors over existing snapshots. Establish page/atomic
-   rendering bindings and their coordinate authority.
-4. **Neutral traversal implemented:** `pagelayout/paint` applies frame attachment,
-   shared box phases and scoped atomic entry over selected snapshots. The
-   `paint/typography` bridge submits retained glyph ranges and enters atomic
-   interiors at existing anchors, preserving paragraph painting. The PDF
-   decoration adapter is implemented separately in `docrender/adapter/pagelayout`.
-5. **First adapter implemented:** verify local Folio font pairing, glyph
-   registration and exact positioned output; extend checks as integration grows.
-6. Compare the produced page geometry and drawing behavior with retained
-   typography/proof evidence, without requiring semantic PDF extraction.
+The [demo guide](../../tytui/demo/README.md) provides the embedded default and
+flags for HTML, page-template HTML, separate author CSS files and explicit
+font mappings shared with tycli. The [notebook example](../../tytui/demo/testdata/notebook/README.md)
+supplies all five files and exercises Hebrew fallback, a continued container,
+atomic interiors and unused frame paint. Both examples produce two pages with
+their supplied inputs; custom file/CSS inputs use the actual selected page count.
 
-Construction errors publish no fragment result; later resource/output failures
-need their own complete-output and retry handling. A successful page callback
-alone does not mean a finished PDF.
+The library returns complete bytes only on success. The CLI writes a temporary
+file beside the destination and renames it after completion, preserving existing
+output on failure. Individual traversal callbacks still have no rollback promise;
+the demo discards the failed document. A successful page callback alone does not
+mean a finished PDF.
 
-Useful repository evidence:
-[page delivery](../../pagelayout/shipout.go),
-[typed fragments](../../pagelayout/preparation/typography/fit.go),
-[shared traversal](../../typography/render/paragraph.go),
-[fragment proof cases](../../tytui/documentlayout/proof_fragment_test.go).
+Structural and typed traversal tests cover occurrence joins, coordinates,
+continuation and atomic entry. The
+[decoration integration test](../adapter/pagelayout/integration_test.go) and
+[demo tests](../../tytui/demo/pdf_test.go) inspect serialized PDF operators,
+resources and complete-output behavior. The
+[CLI notebook test](../../tytui/demo/cmd/two-page-pdf/main_test.go) runs the actual
+file-based inputs. Both example pages were rendered for visual inspection and
+checked with qpdf during implementation; semantic extraction is not an acceptance
+criterion.
+
+The [status overview](STATUS.md) records current limits and deferred ideas.
+Richer decoration, broader fonts and local PDF optimizations are extensions to
+this working integration. General CSS context/effect support, semantic text and
+display-list design remain separately scoped. Existing paragraph painting is
+settled and is not reopened by those notes.

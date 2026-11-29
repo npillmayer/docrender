@@ -1,5 +1,12 @@
 # Remarks to various design discussions
 
+> Implementation note, 29 November 2026: the two-page spike below is now runnable
+> in [`tytui/demo`](../../tytui/demo/README.md). Box traversal lives in
+> `pagelayout/paint`, with the paragraph/atomic join in `paint/typography`;
+> Folio adaptation stays in `docrender`. The preferences below remain guidance,
+> with semantic text deferred and existing paragraph painting preserved.
+> See [current status and remaining work](STATUS.md).
+
 The overall priority is to sort out the overall engine responsibilities and
 the interplay of modules. It is not a priority to support every aspect of
 high-quality PDF output immediately. We should be concerned with a solid

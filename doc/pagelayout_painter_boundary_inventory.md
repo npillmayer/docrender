@@ -1,20 +1,21 @@
 # Painter boundary inventory for pagelayout
 
-**Status:** Planning inventory for the two-page PDF spike, 28 November 2026.
+**Status:** Inventory of the implemented two-page PDF spike, 29 November 2026.
 [REMARKS.md](REMARKS.md) governs scope. The typography fragment result, bottom
 PDF adapter, selected-box inspection, neutral `pagelayout/paint` traversal and
-`paint/typography` join and PDF decoration adapter are implemented. Document
-assembly remains caller-owned and display-list representation remains open.
-`pagelayout` owns the supported CSS box
-ordering while preserving existing paragraph painting.
+`paint/typography` join and PDF decoration adapter are implemented. Caller-owned
+document assembly is implemented in [tytui/demo](../../tytui/demo/README.md),
+including external HTML/template/CSS/font files and complete-output publication.
+Display-list representation remains open. `pagelayout` owns supported CSS box
+ordering while preserving existing paragraph painting. See [current status](STATUS.md).
 
 `pagelayout` publishes enough frozen geometry, shaped text and source paint to
-start a rendering integration for a deliberately bounded profile. Its output is
+support the implemented rendering integration for a deliberately bounded profile. Its output is
 a collection of placed fragment occurrences with typed paragraph payloads.
 The [rendering handoff](docrender_rendering_pipeline_folio_handoff.md) separates
 those facts from the paint traversal that consumes them.
-The first planning task is to account for the information a painter needs before
-deciding whether an additional representation is necessary.
+This inventory accounts for the information the painter consumes without
+requiring an additional retained page representation.
 
 The immediate boundaries are box/context paint ordering, selected subtree and
 atomic composition, shared glyph traversal and backend font pairing. Paragraphs
@@ -27,7 +28,7 @@ The [CSS paint-context trace](css_paint_context_trace.md) follows source styling
 normalization, fitting and template attachment in detail. It distinguishes facts
 already retained privately from the selected subtree access and receiver policy
 now used by the traversal.
-The [paint-context data sketch](paint_context_data_sketch.md) narrows the proposed
+The [paint-context data sketch](paint_context_data_sketch.md) describes the implemented
 retention boundary to selected box subtrees, supported context relationships and
 contained paragraph output. The [box-subtree walkthrough](box_subtree_paint_walkthrough.md)
 gives practical examples.
@@ -42,8 +43,9 @@ This inventory describes the current sibling checkouts. It preserves the
 handoff's separation of layout, painting and backend serialization. The existing
 [Folio brief](folio_pdf_backend_integration_brief.md) now records the pinned
 v0.11.0 audit and first `docrender/pdf` adapter. The typed page/fragment bridge is
-implemented, as is the PDF decoration adapter; document assembly stays with the caller. The
-backend proof still uses fixed rows supplied by its caller.
+implemented, as is the PDF decoration adapter. The tytui demo supplies document
+assembly from actual pagelayout output. The older backend proof still uses fixed
+rows and remains useful for its narrower backend checks.
 
 The tables distinguish available facts, required boundary work and deferred work:
 
@@ -51,13 +53,13 @@ The tables distinguish available facts, required boundary work and deferred work
 | --- | --- |
 | Available | Published output or an existing explicit service supplies the fact. |
 | Derivable | A rendering traversal or coordinate conversion can obtain it without new layout, shaping or CSS resolution. |
-| Contract gap | The integration needs a documented policy, an access capability, or additional published facts. This does not prescribe a new API. |
+| Implemented | The current integration supplies the behavior for the bounded spike profile. |
 | Outside profile | Current loading/preparation contracts exclude the feature; its absence does not block a narrower renderer. |
 | Deferred | Not required for the two-page rendering spike, even if upstream facts already exist. |
 
-Some rows combine statuses because the raw facts are available while their use
-still requires agreement. A source paint value alone is not proof that the output
-contains the geometry needed to paint it.
+Some rows combine statuses because available source facts can exceed the
+implemented painting profile. A source paint value alone is not proof that the
+output contains the geometry needed to paint it.
 
 ## Delivery and ownership
 
@@ -86,7 +88,7 @@ a glyph-output interface.
 | Page size and page paint | `Page.Info()` returns `template.PageInfo` with CSS-pixel dimensions, resolved paint and source. | **Available.** Current page boxes have no effective border or padding. Physical page metadata beyond these dimensions needs a separate backend contract. |
 | All receiving frames | `Page.Frames()` includes unused frames, in catalog order. `FrameInfo` contains border/content rectangles, edges, flow, paint and source. | **Available.** An empty receiver can still have background/borders; lack of text is not a reason to skip its paint. |
 | Stable output after pagination closes | Frozen pages and paragraphs survive preparation cleanup; fonts and rendering services remain borrowed. | **Available with caller obligation.** Retain the required resource services through output. Do not retain a paginator, continuation or preparation session just to render. |
-| Failures and retries | `Shipout` reports completed calls, failed page and next page. Calls are synchronous; failure can leave external effects. | **Contract gap at document-output level.** Successful page callbacks need not mean a PDF has been finalized. Define assembly/finalization and retry behavior separately; calling `Shipout` again starts that sequence again. |
+| Failures and retries | `Shipout` reports completed calls, failed page and next page. Calls are synchronous; failure can leave external effects. | **Implemented caller policy in the demo.** It requires complete pagination, discards failed documents and publishes only fully serialized bytes; the CLI writes then renames a temporary file. General consumers still own effects/retries; calling `Shipout` again starts that sequence again. |
 | Stable diagnostic identity | Page number/template, template-local frame ID, qualified `content.Box`, `FragmentID`, source references. | **Available.** Qualify IDs by their owning page/tree/snapshot. Paragraph occurrence IDs are in-memory identities, not serialized identifiers; containers have no equivalent public occurrence token. |
 
 Sources: [page output](../../pagelayout/page.go),
@@ -103,10 +105,10 @@ Sources: [page output](../../pagelayout/page.go),
 | Placement of a paragraph occurrence | `FitParagraph.X/Y`, exposed as `FragmentGroup.X/Y`, are relative to the receiving content origin. | **Available.** They already include branch composition and owning-box placement. Add the frame content origin once. |
 | Container placement | `Geometry()` and `FitContainer.Geometry` supply `Frame`, `Content` and `RelativeTo`. | **Derivable.** Follow parent content origins within this fragment/tree, then add the receiver origin. Do not use one global map keyed by bare BoxID. |
 | Fragment-specific edges | `Containers()` carries `First`, `Last`, resolved `Edges` and source `Paint`; `UsedValues()` carries resolved widths/edges. | **Available.** Continuing containers omit top edges; nonlast containers omit bottom edges. Use published widths rather than recomputing from `BoxInfo.Constraints`. This is the current fragmentation policy, not general `box-decoration-break` support. |
-| Backgrounds and borders of consumed atomic interiors | `SelectedBox.Container()` combines retained geometry, used edges and source paint for all selected containers. | **Available, painting needed.** This includes consumed interior blocks and inline-block roots absent from `Containers()`, with complete edges. Paint each selected occurrence once. |
+| Backgrounds and borders of consumed atomic interiors | `SelectedBox.Container()` combines retained geometry, used edges and source paint for all selected containers. | **Implemented.** The traversal visits consumed interior blocks and inline-block roots, including those absent from `Containers()`, once with complete edges. `PDFDecorations` consumes their selected paint. |
 | Paragraph lines and baselines | `typography/layout.Fragment.Lines()` publishes local top, height, baseline, original line index and frozen horizontal line. | **Available.** Use retained baselines and full line heights; do not restack lines or infer baselines from font metrics. Render only the fragment's line range. |
-| Inline atomic placement | `GroupInput.Occurrences`, `ParentAtomic`, `Fragment.AtomicPlacements()` and `FrozenKhipu.Atomic(knot)` connect marker IDs to retained boxes and physical placements. | **Derivable.** Atomic interiors are separate paragraph occurrences whose receiver-relative origins are already resolved. Their local atomic placement must not be added a second time. |
-| Precision of atomic interior origins | Typography retains local atomic placements in `float64` big points; the pagelayout adapter converts placements to CSS `float32`, and published group origins also use CSS `float32`. | **Contract gap for precision guarantees.** Tytui demonstrates retaining precise atomic border origins while translating interior geometry. Determine the required precision and authoritative transform path for pagelayout output before adopting that technique; do not combine it additively with the already-resolved group origin. |
+| Inline atomic placement | `GroupInput.Occurrences`, `ParentAtomic`, `Fragment.AtomicPlacements()` and `FrozenKhipu.Atomic(knot)` connect marker IDs to retained boxes and physical placements. | **Implemented.** The bridge joins local IDs through the full paragraph occurrence table, including for suffixes. Inner paragraphs use their composed receiver-relative origins; the local anchor adds no second translation. |
+| Precision of atomic interior origins | Typography retains local atomic placements in `float64` big points; the pagelayout adapter converts placements to CSS `float32`, and published group origins also use CSS `float32`. | **Explicit spike choice.** The walker uses published composed CSS origins, converting once to big points alongside local float64 glyph offsets. Preserving extra local-anchor precision through page composition is future work, not an unresolved transform choice in the current bridge. |
 | Occupied extent versus ink bounds | `PageFrame.Extent()` measures allocated space; the existing proof's bounds also include outline control points. | **Available but distinct.** Neither allocation extent nor conservative proof bounds is a clipping instruction or a tight glyph-ink bound. |
 | Ordinary inline background rectangles | Inline source paint is retained; `GroupInput.Paint` supplies only text foreground. Frozen lines have no per-inline-box background fragments. | **Deferred for the painting target.** Upstream admission is broader than the simple spike fixture. Per-inline geometry is not a prerequisite; state the fixture's supported paint rather than approximate backgrounds by glyph ink bounds. |
 
@@ -117,7 +119,7 @@ Sources: [neutral fragments](../../pagelayout/content/fit.go),
 [core fragment geometry](../../css-box-layout/layout/fit_geometry.go),
 [retained paragraph fragments](../../typography/layout/fragment.go).
 
-### Coordinate contract to carry into planning
+### Implemented coordinate contract
 
 For a paragraph occurrence, let `F` be the frame content origin in page CSS
 pixels, `G` its `FragmentGroup.X/Y` in receiver-relative CSS pixels, and `q` an
@@ -157,8 +159,8 @@ paragraphs remains relaxed; the following gaps do not require new glyph metadata
 | Resolved solid colors | Template/content paint uses non-premultiplied `color.NRGBA`; text foreground uses processed-byte `TextPaintSpan` ranges. | **Available.** Preserve alpha and source styles. Text does not inherit receiving-frame styles. Color alpha is relevant even though CSS element opacity is outside the profile. |
 | Solid border geometry | Frame border widths and fragment used edges accompany per-side paint. None/hidden have zero effective width. | **Implemented for the spike.** Neutral traversal supplies page-local border rectangles and effective edges. `PDFDecorations` fills common-color solid borders with nonoverlapping bands; the border/alpha profile stays local to the adapter. |
 | Deterministic box/context order | Frames and branch fragments have published order; `SelectedBox.Children()` exposes selected structural order; geometry has coordinate parents. | **Implemented for the spike.** `paint.WalkPage` applies frame scopes, shared ordinary-block decoration/content phases and scoped atomic entry. Existing paragraph playback remains authoritative; broader contexts stay deferred. |
-| Selected inline box subtrees | Physical frozen traversal locates atomics; occurrence IDs and `ParentAtomic` connect their interiors. | **Composition boundary.** Reuse horizontal traversal and placement, qualify IDs by selected parent paragraph, and include each selected child's decoration and output once. No additional glyph-level CSS ordering is required. |
-| Source ancestry without recascade | Qualified boxes retain source identity/context; the retained `content.Document` exposes `NodeSource`. | **Available source facts; incomplete paint traversal.** Original ancestry is distinct from fragment/receiver placement. Source inspection does not authorize restyling or rebuilding layout. |
+| Selected inline box subtrees | Physical frozen traversal locates atomics; occurrence IDs and `ParentAtomic` connect their interiors. | **Implemented.** The typography bridge enters each selected child once at its existing anchor; the neutral walker paints its decoration/interior. No additional glyph-level CSS ordering is required. |
+| Source ancestry without recascade | Qualified boxes retain source identity/context; the retained `content.Document` exposes `NodeSource`. | **Implemented attachment policy.** Original ancestry remains distinct from fragment/receiver placement. The walker keeps source styles, with no recascade or root-background propagation to the template page. |
 | Frame clipping and overflow | Frame rectangles and allocation bounds exist; no resolved clip payload is published. Authored clipping/overflow effects are outside the current profile. | **No implicit clip.** `paint.WalkPage` adds no clipping at attachment. Drawing consumers must preserve glyph overhang rather than crop it to allocation bounds by default. |
 | Transforms, stacking levels, group opacity and blending | Current source/template profiles do not publish these effects. | **Outside profile / deferred.** These do not drive the spike's retained result or paint-order inputs. Broader support would need its own resolved input contract. |
 | Images, rich backgrounds, text decoration, outlines, rounded borders and generated content | No corresponding render payloads in the supported bridge. | **Outside profile / deferred.** These are not prerequisites. Do not manufacture image/resource handling from an inline atomic; current atomics are laid-out inline-blocks. |
@@ -215,7 +217,17 @@ paragraph fragment; the [result ownership sketch](immutable_fragment_result_sket
 details fonts, positions, resolved colors and atomic anchors. A structural
 pagelayout fragment can contain several of these paragraph results.
 
-### Glyph traversal experiments in tytui
+### Integration and glyph traversal experiments in tytui
+
+The full PDF integration now lives in [tytui/demo](../../tytui/demo/README.md).
+It loads embedded or file-based HTML/template/CSS, uses explicit fonts or the
+shared tycli YAML mapping, and connects actual selected pages to the implemented
+paint bridge and PDF callbacks. The
+[notebook fixture](../../tytui/demo/testdata/notebook/README.md) supplies separate
+input files. It covers continued boxes, atomic interiors, unused frame decoration
+and explicit Hebrew fallback. Preparation closes before painting, and the caller
+publishes only complete PDF output. New pipeline examples and interactive tools
+belong in tytui; reusable algorithms remain in the libraries.
 
 `tytui` is an experimental integration application. Its `tycli` command exercises
 the shared typography traversal in two routes:
@@ -238,9 +250,10 @@ The atomic walker also preserves the precise paragraph border origin and adds
 retained content-edge offsets to it. Its negative-advance test deliberately
 perturbs an atomic origin by `1/65536` big point to check that CSS summary
 narrowing does not lose the placement. Pagelayout's `fitPlacements` currently
-converts such origins through `pointsToCSS`; the bridge must explicitly assess
-this precision difference. The existing rule against adding an atomic origin
-twice still applies.
+converts such origins through `pointsToCSS`. The implemented page bridge accepts
+that CSS float32 precision and uses composed child origins; the older SVG proof's
+precise local-anchor path has not been adopted there. The rule against adding an
+atomic origin twice still applies.
 
 These experiments narrow the glyph-traversal question to a reusable output
 boundary in typography and the page-specific composition around it. They do not
@@ -270,10 +283,10 @@ Sources: [tycli entry point](../../tytui/tycli/main.go),
 | --- | --- | --- |
 | Sized face and scale | `contracts.FontInstance` exposes `Face`, `EmSize` and retained `Scale`. | **Available.** It binds size only; it does not describe variations or synthetic styling. |
 | Exact retained font bytes and identity | Optional `font.ResourceFace` exposes immutable `fontresource.Resource` and metadata; `Resource.Open` reads retained bytes. The current OpenType face implements it. | **Available for compatible faces.** Generic `FontFace` does not promise this capability. Validate it or require an injected resource service; never reopen a source path during replay. |
-| Resource identity versus content identity | `Resource.ID()` includes provenance; `SHA256()` identifies bytes. | **Available; cache policy open.** Keep their meanings distinct. A proof's `FaceSHA256` alone is not a complete resource/instance handoff. |
+| Resource identity versus content identity | `Resource.ID()` includes provenance; `SHA256()` identifies bytes. | **Implemented locally.** Docrender validates resource provenance and shares document-owned font programs by SHA256 across sizes/pages. A proof's `FaceSHA256` alone is not a complete resource/instance handoff. |
 | Embedding descriptors and nominal glyph widths | Generic `FontFace` supplies basic vertical metrics and scale; parsed internals stay private. | **Implemented for the initial static TrueType profile in docrender.** The local Folio model supplies embedding data from retained bytes, with descriptor unit adaptation. No Folio requirements enter upstream contracts or change glyph placement. |
 | Separate backend font parse | Retained immutable bytes are available for compatible faces. | **Accepted approach.** Docrender may let Folio parse the same program separately and owns the association with the upstream instance. Avoiding a second parse is not a prerequisite. |
-| PDF resource registration and document cache | No PDF resource names or mutable embedding registries occur in page output. | **Implemented locally against Folio v0.11.0.** The adapter registers exact GIDs, shares program resources across pages/sizes and emits absolute origins without source text. Joining actual page output is still bridge work. |
+| PDF resource registration and document cache | No PDF resource names or mutable embedding registries occur in page output. | **Implemented locally against Folio v0.11.0 and integrated.** The adapter registers exact GIDs, shares program resources across pages/sizes and emits absolute origins without source text. Full font programs are embedded; glyph-only subsetting remains a backend follow-up. |
 
 Sources: [font contracts](../../khipu/contracts/font_api.go),
 [font instances](../../khipu/contracts/font_instance.go),
@@ -302,15 +315,15 @@ consumed inline-block belongs to the first occurrence and has its own text group
 | The notes receiver contains no branch fragments. | Its compiled border still paints. Empty content does not imply an invisible frame. |
 | Preparation has closed. | All these inspections remain usable while borrowed font/resource services are valid. No fallback to preparation or shaping is necessary. |
 
-This example deliberately leaves the interleaved painter traversal unspecified.
-It supplies the facts that traversal must preserve. Add overlap cases relevant
-to the accepted print profile; inline-background variants can wait until that
-geometry enters the renderer's scope.
+The implemented walker preserves these facts while applying shared ordinary-block
+decoration/content phases per frame and entering atomic interiors at existing
+anchors. Traversal tests cover overlapping ordinary boxes; inline-background
+variants remain deferred until their geometry enters the paint path.
 
-## Evidence and planning sequence
+## Evidence and remaining limits
 
-Existing evidence can anchor later bridge checks without treating proof helpers
-as export APIs:
+The implemented bridge is checked alongside the earlier layout/proof evidence;
+proof helpers remain diagnostic APIs:
 
 | Evidence | What it establishes for this boundary |
 | --- | --- |
@@ -322,30 +335,17 @@ as export APIs:
 | [Immutable fragment-result tests](../../typography/integration/fragment_result_test.go) | Outline-free RTL/ligature/SHY placement, selected anchors, failure/retry and collection of construction inputs. |
 | [Tytui fragment proofs](../../tytui/documentlayout/proof_fragment_test.go) | LTR/RTL ligatures and paint/source conservation after translation; nested atomics, negative advances, precise origins, different frozen owners, empty ranges and failure publication. |
 | [Tycli frame tests](../../tytui/tycli/frames_test.go) | Equal/changed-width demo flows, glyph/box controls and preservation of existing output on incomplete or invalid flow. |
+| [Neutral traversal tests](../../pagelayout/paint/paint_test.go) and [typed bridge tests](../../pagelayout/paint/typography/paint_test.go) | Shared frame phases, continued boxes, selected atomic entry, origins, paragraph behavior, ownership and error propagation after preparation closes. |
+| [PDF decoration integration](../adapter/pagelayout/integration_test.go) | Two selected pages, continued/atomic decoration and emitted PDF operators. |
+| [Demo tests](../../tytui/demo/pdf_test.go) and [CLI notebook test](../../tytui/demo/cmd/two-page-pdf/main_test.go) | Actual pagination through complete PDF output, embedded/file inputs, frame placement, resources and failure publication. |
 
-The next planning steps should resolve the following in order:
+The integration sequence is complete for the declared simple-print profile.
+The [status overview](STATUS.md) separates remaining implementation limits from
+deliberately deferred features. Current gaps include ordinary inline background
+geometry, richer border/alpha paint, broader font formats, glyph-only subsetting,
+additional composition precision and a full-page SVG consumer of the new bridge.
+These are possible extensions, not missing joins in the current PDF demo.
 
-1. **Choose the two-page print fixture.** Declare its simple accepted paint.
-   Ordinary inline backgrounds and complex effects need not enter this fixture.
-2. **Small glyph result implemented.** Shared typography traversal retains final
-   positions, fonts, resolved colors and anchors. Paint-source mapping stays
-   transient and semantic text deferred; page consumers still need integration.
-3. **Resolve occurrence and atomic bindings.** Specify the selected child joins,
-   precision and one authoritative transform path.
-4. **Neutral box/context traversal implemented.** `pagelayout/paint` consumes
-   [selected-box access](selected_box_subtree_api_proposal.md) for frame scopes,
-   shared decoration/content phases and atomic interiors. The typed paragraph
-   join is implemented in `paint/typography`; strict inline ordering is not a new requirement.
-5. **Backend font pairing implemented first.** Docrender connects the same
-   immutable font program to its upstream and Folio representations. Glyph-only
-   registration, resource lifetime and exact placement are tested against
-   v0.11.0. `Page.PaintFragmentGlyphs` now consumes retained glyph ranges with
-   explicit translation; selected page composition remains pending.
-
-After those contracts are understood, a small rendering experiment can test
-coordinates, occurrence conservation, paint order, resolved colors and resource
-lifetime together. It need not freeze the display-list API.
-
-Flat versus nested display lists, operation types, immediate versus retained
-replay, graphics-state encoding, resource-handle representation and final package
-layout all remain undecided.
+General stacking/effect support, semantic text and display-list representation/
+replay remain deferred. The implemented package placement and paragraph painting
+rules are settled for the spike; they should not appear as pending design tasks.

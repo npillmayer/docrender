@@ -1,6 +1,19 @@
 // Package pagelayout binds pagelayout's resolved decoration callbacks to the PDF
 // backend. Box ordering, paragraph playback and atomic entry remain in pagelayout;
 // this adapter draws one supplied decoration at a time.
+//
+// Import this package as pgpdf to distinguish it from the page-layout module.
+// Create a pdf.Page using the selected page's CSS dimensions multiplied by 0.75,
+// then pass [PDFDecorations] and pdf.Page.PaintFragmentGlyphs to
+// pagelayout/paint/typography.WalkPage. The caller supplies selected output and a
+// render.GlyphOrderer, keeps borrowed fonts usable, and writes the PDF document
+// after successful delivery. No live preparation session is needed for painting.
+//
+// Decoration geometry uses CSS pixels, top-left, Y down; the glyph callback's
+// translation is already in big points. This adapter converts decoration units
+// once and adds no frame or atomic translation. The supported paint is opaque
+// or transparent backgrounds and square solid borders with a common visible
+// color. See PDFDecorations for validation and ownership details.
 package pagelayout
 
 import (
@@ -30,7 +43,8 @@ import (
 // The supported profile is transparent/opaque backgrounds and square solid
 // borders with one common opaque color on all positive-width sides, or wholly
 // transparent borders. Widths may differ; zero-width sides have no paint.
-// Partial alpha, other positive-width border styles and mixed side colors are unsupported.
+// Partial alpha, other positive-width border styles and mixed side colors are
+// unsupported.
 // Geometry must be finite and nonnegative in extent, with opposite border widths
 // fitting within the corresponding extent. Degenerate rectangles draw nothing.
 //
@@ -70,6 +84,8 @@ func PDFDecorations(target *pdf.Page) paint.Decorations {
 	}
 }
 
+// decorate validates one complete decoration before emitting background and
+// border bands. borders uses the content snapshot's top/right/bottom/left order.
 func decorate(target *pdf.Page, rect layout.Rect, edges layout.Edges, background color.NRGBA, borders [4]content.BorderPaint) error {
 	// Work in float64 CSS pixels, then convert each final band once. In
 	// particular, adding finite float32 positions must not overflow in float32.

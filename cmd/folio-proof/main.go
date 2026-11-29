@@ -1,5 +1,12 @@
 // folio-proof connects immutable fragment results to PDF with fixed demo rows.
-// It is deliberately not a pagination or CSS traversal implementation.
+// Run it from the docrender module directory with the sibling OpenType font
+// fixtures available. Flags -o, -latin and -hebrew select the output path and
+// explicit local fonts; all relative paths use the current working directory.
+// The default output is output/pdf/folio-proof.pdf. Serialization finishes in
+// memory before a direct file write, which can replace an existing destination.
+//
+// This command exercises glyph placement and simple paint. For HTML/CSS loading,
+// pagination and selected-page traversal, use the sibling tytui/demo integration.
 package main
 
 import (
@@ -36,6 +43,8 @@ func main() {
 	fmt.Println(*out)
 }
 
+// proofRow places one prepared paragraph at an explicit first-baseline origin.
+// size is an integer em size in big points; x/y are page-local big points, Y down.
 type proofRow struct {
 	text  string
 	size  int
@@ -114,6 +123,8 @@ func run(path, latinPath, hebrewPath string) error {
 	return os.WriteFile(path, data.Bytes(), 0644)
 }
 
+// line prepares a proof row and translates its first baseline to x/y. Its
+// Latin/English and Hebrew presets serve this command's fixtures only.
 func line(p *pdf.Page, face *glyphot.Face, text string, size int, x, y float64, paint color.NRGBA, direction bidi.Direction) error {
 	script, lang := language.MustParseScript("Latn"), language.English
 	if direction == bidi.RightToLeft {

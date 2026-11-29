@@ -1,9 +1,10 @@
 # Minimal immutable fragment API
 
 **Status:** Implemented typography boundary for the two-page PDF spike,
-28 November 2026. [REMARKS.md](REMARKS.md) governs scope. The declarations below
-describe [`typography/render`](../../typography/render/result.go); page bridge
-and display-list decisions remain open.
+29 November 2026. [REMARKS.md](REMARKS.md) governs scope. The declarations below
+describe [`typography/render`](../../typography/render/result.go). The page bridge
+and runnable PDF demo are implemented; display-list design remains open. See
+[current status](STATUS.md).
 
 The implementation lives in `typography/render`. One result describes one selected
 `layout.Fragment`, with positioned glyphs, resolved solid foreground colors,
@@ -12,8 +13,8 @@ paragraph text, replacement strings or semantic cluster model.
 
 The [ownership sketch](immutable_fragment_result_sketch.md) explains lifetime;
 the [walkthrough](immutable_fragment_result_walkthrough.md) checks RTL, ligatures,
-soft hyphens and atomics. Page paint traversal is a required separate algorithm
-to be managed by `pagelayout`; its exact package placement remains open.
+soft hyphens and atomics. Required box paint traversal lives in `pagelayout/paint`;
+`pagelayout/paint/typography` joins it to the glyph results.
 
 ## Construction and paint input
 
@@ -236,19 +237,19 @@ metrics into typography.
 
 ## Bridge and backend boundaries
 
-The bridge qualifies atomic IDs by paragraph occurrence, retains matching child
-geometry/content-edge offsets, and arranges each included interior once.
-Precision and the choice between local-anchor composition and already-composed
-page origins remain bridge contracts. Neither child data nor transform policy
-enters `FragmentResult`.
+The implemented bridge qualifies atomic IDs by paragraph occurrence and enters
+each selected interior once. It uses the matching composed CSS float32 origins,
+converting to big points once; local glyph offsets remain float64. The atomic
+anchor supplies the entry boundary, not another translation. Neither child data
+nor transform policy enters `FragmentResult`.
 
 CSS box/context paint traversal is a required algorithm managed by `pagelayout`.
-The [context trace](css_paint_context_trace.md) identifies selected subtree access
-and receiver attachment as the remaining structural boundaries. Paragraphs retain
+The [context trace](css_paint_context_trace.md) records the implemented selected
+subtree access and receiver attachment. Paragraphs retain
 their existing horizontal traversal, glyph positions and resolved colors under
 the agreed relaxed painting rules. No additional glyph-level CSS association or
-construction handshake is required. Exact package and display-list choices remain
-open.
+construction handshake is required. The package split is implemented in
+`pagelayout/paint` and `paint/typography`; display-list design remains open.
 
 Only `docrender` pairs retained font instances/resources with Folio's private
 font representation. Parsing the same immutable binary separately for Folio is
@@ -270,4 +271,6 @@ release of construction inputs. Docrender's
 [`Page.PaintFragmentGlyphs`](../pdf/fragment.go) consumes explicit glyph ranges
 and translations, using captured scale and resolved color. It skips transparent
 glyphs, rejects partial alpha and leaves atomic composition and page paint order
-with the caller. Selected page occurrence integration remains open.
+to pagelayout's traversal when used through its typography bridge. The
+[PDF demo](../../tytui/demo/README.md) exercises that selected-page integration,
+including `PDFDecorations`, after preparation closes.

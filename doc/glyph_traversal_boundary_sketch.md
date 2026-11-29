@@ -1,11 +1,11 @@
 # Reusing retained glyph traversal without outlines
 
-**Status:** Glyph boundary implemented; page bridge planning remains open,
-28 November 2026.
+**Status:** Glyph boundary, page bridge and PDF integration implemented,
+29 November 2026. See [current status](STATUS.md).
 [REMARKS.md](REMARKS.md) governs scope. The working public boundary is a complete
 immutable result per selected typography paragraph fragment. Semantic text is
-deferred. Required CSS paint ordering is to be managed by `pagelayout`; its exact
-package placement and display-list structure remain open.
+deferred. Required box paint ordering lives in `pagelayout/paint`, joined to
+paragraph output by `paint/typography`. Display-list structure remains open.
 
 The reusable work belongs near the existing `typography/render` traversal:
 select retained lines, walk physical knots, order detached text pieces, accumulate
@@ -39,11 +39,11 @@ Sources: [paragraph traversal](../../typography/render/paragraph.go),
 | Breaking, final spacing, baselines and local atomic placement | Existing layout stages; rendering does not repeat them. |
 | Reusable selected glyph traversal and temporary paint-source mapping | Implemented in `typography/render`, shared with outline proofs. |
 | Source paint projection | Caller/integration supplies resolved foreground spans, separately from shaping styles. |
-| Page/paragraph occurrence binding and atomic child geometry | Page bridge; compose selected geometry once. |
-| CSS paint traversal | Required algorithm managed by `pagelayout`; exact package placement remains open. |
+| Page/paragraph occurrence binding and atomic child geometry | Implemented in `pagelayout/paint` and `paint/typography`; use composed selected geometry once. |
+| CSS paint traversal | Required reduced algorithm implemented in `pagelayout/paint`; broader contexts/effects deferred. |
 | Outline proof construction | SVG/proof consumer, using retained fonts and positions. |
 | Folio font pairing, resource registration and PDF serialization | `docrender`, isolated from upstream modules. |
-| Experiments and visible demos | `tytui`, especially `tycli`; not a compatibility requirement. |
+| Experiments and visible demos | `tytui/demo` for full PDF integration; `tycli` and `documentlayout` for existing SVG experiments. These do not impose compatibility requirements on library APIs. |
 
 Glyph traversal replays completed typography under the agreed relaxed paragraph
 painting rules. Page paint traversal orders box decoration, contained paragraph
@@ -106,13 +106,15 @@ does not contain child boxes, child glyph results or drawing callbacks.
 The bridge qualifies IDs by paragraph occurrence, joins selected child geometry,
 and avoids duplicate descent. The existing tytui walker demonstrates precise
 local-anchor composition with content-edge offsets. Pagelayout also publishes
-already-resolved origins through CSS float32 coordinates. A bridge contract must
-choose an authoritative path and precision; the result does not settle it.
+already-resolved origins through CSS float32 coordinates. The implemented page
+bridge uses those composed origins, retaining local glyph offsets in float64 big
+points. Extra local-anchor precision is a possible later extension; the result
+itself does not choose a page-composition policy.
 
 The required box/context algorithm managed by `pagelayout` specifies supported
-decoration/content phases and receiver attachment. Its exact package remains
-open. Reuse horizontal traversal and selected atomic placement; the remaining
-subtree work is to include each child's decoration and contained output once.
+decoration/content phases and receiver attachment in `pagelayout/paint`.
+Its typography bridge reuses horizontal traversal and existing anchors to
+include each selected child's decoration and contained output once.
 Numeric BoxID sorting and a flat pass over all paragraph groups do not supply
 that structure.
 
@@ -140,7 +142,7 @@ source-dependent paint can therefore fail construction, while uniformly colored
 placement does not depend on source mapping. Outline/resource/serialization
 failures remain later consumer boundaries.
 
-## Experimental evidence and next planning checks
+## Experimental and integration evidence
 
 `tycli` exercises ordinary SVG proofs and positioned fragment/flow proofs.
 Its documentlayout experiment demonstrates retained geometry, font reuse, RTL
@@ -154,18 +156,16 @@ Useful existing evidence:
 [tytui fragment proofs](../../tytui/documentlayout/proof_fragment_test.go),
 [directional ordering](../../tytui/pipeline/visual_order_test.go).
 
-Remaining integration work:
+The planned integration steps are complete: selected-box inspection, neutral
+frame/box traversal, typed paragraph/atomic joins, PDF glyph submission and
+decoration are connected by [tytui/demo](../../tytui/demo/README.md). Its embedded
+two-page fixture and [file-based notebook](../../tytui/demo/testdata/notebook/README.md)
+exercise actual pagination, continuation, atomic interiors and complete PDF
+serialization. External HTML, template, CSS and tycli-compatible font mappings
+are supported. Preparation closes before painting begins.
 
-1. A simple two-page print input and its accepted foreground/box paint.
-2. Consume the implemented detached glyph/color/anchor result at the page bridge.
-3. Page occurrence joins and an explicit atomic transform contract.
-4. A required paint-order algorithm managed by `pagelayout`, with selected
-   structural facts and frame policies from the [context trace](css_paint_context_trace.md).
-5. Extend the implemented `pdf.Page.PaintFragmentGlyphs` connection to
-   selected page occurrences, using identical font bytes and authoritative
-   glyph placement. Local range submission is already tested.
-
-Semantic extraction and complex CSS effects are not prerequisites for these
-checks. Concrete display-list operations, representation and replay protocol
-remain undecided. The current implementation covers the typography boundary;
-it does not implement page paint traversal or atomic child composition.
+Existing SVG proofs still use their outline-proof records and shared private
+traversal helpers; a full-page SVG consumer of the new bridge is separate work.
+Semantic extraction, complex CSS effects and display-list representation/replay
+remain deferred. The [status overview](STATUS.md) separates these extensions
+from the completed spike.

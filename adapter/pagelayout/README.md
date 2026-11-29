@@ -6,23 +6,54 @@ adapter translates one resolved decoration into PDF rectangle fills.
 
 ## Connect a selected page
 
-Import this package as `pgpdf` and `pagelayout/paint/typography` as `paintty`:
+Import this package as `pgpdf` and `pagelayout/paint/typography` as `paintty`.
+This complete helper appends one selected page to a caller-owned PDF document:
 
 ```go
-// doc is the caller's pdf.Document; selectedPage is a frozen pagelayout.Page.
-info := selectedPage.Info()
-pdfPage, err := doc.AddPage(.75*float64(info.Width), .75*float64(info.Height))
-if err != nil { return err }
+package example
 
-err = paintty.WalkPage(ctx, selectedPage, orderer,
-    pgpdf.PDFDecorations(pdfPage), pdfPage.PaintFragmentGlyphs)
+import (
+    "context"
+
+    pgpdf "github.com/npillmayer/docrender/adapter/pagelayout"
+    "github.com/npillmayer/docrender/pdf"
+    "github.com/npillmayer/pagelayout"
+    paintty "github.com/npillmayer/pagelayout/paint/typography"
+    "github.com/npillmayer/typography/render"
+)
+
+func AppendPage(ctx context.Context, doc *pdf.Document,
+    selectedPage *pagelayout.Page, orderer render.GlyphOrderer) error {
+    info := selectedPage.Info()
+    pdfPage, err := doc.AddPage(.75*float64(info.Width), .75*float64(info.Height))
+    if err != nil {
+        return err
+    }
+    return paintty.WalkPage(ctx, selectedPage, orderer,
+        pgpdf.PDFDecorations(pdfPage), pdfPage.PaintFragmentGlyphs)
+}
 ```
 
-Use the pipeline's existing explicit glyph orderer. The decoration adapter needs
-no orderer, font service or preparation session itself. A `Shipout` consumer can
-perform this binding for each selected page; the caller writes the document after
-successful delivery. Binding alone creates no page, paints nothing and reports
-no errors. Invalid targets are reported when a callback is used.
+Supply a nonnil context/document, a valid frozen selected page produced using
+pagelayout's typography preparation adapter, and the pipeline's explicit glyph
+orderer. Keep the selected paragraphs' borrowed font resources usable through
+painting. The preparation session may already be closed. The decoration adapter
+itself needs no orderer or font service; the typography bridge consumes them.
+
+Use this helper in a `Sequence.Shipout` callback for each selected span, sharing
+one PDF document across all delivered pages. After all delivery succeeds, call
+`doc.WriteTo` once. If appending a page fails, discard that document or apply your
+own recovery policy; the helper does not remove the partially painted page.
+Binding alone creates no page, paints nothing and reports no errors. Invalid
+targets are reported when a callback is used.
+
+The [executable Go example](example_test.go) shows page/frame callbacks using a
+compiled template without content. For the complete load/prepare/paginate/deliver
+workflow, use the [tytui PDF demo](../../../tytui/demo/README.md) and its
+[file-based notebook](../../../tytui/demo/testdata/notebook/README.md). The demo
+connects this adapter to actual selected pages and preserves existing output on
+failure. Paragraph painting remains governed by khipu/typography, including
+existing style-span, cluster and atomic-anchor decisions.
 
 ## Mapping and supported paint
 
@@ -39,7 +70,7 @@ without resolving `Geometry.RelativeTo`, adding another frame origin, or
 reinterpreting `First`/`Last`. Effective continuation edges are already resolved.
 Complete atomic interiors use the same mapping.
 
-The initial profile supports:
+The supported profile includes:
 
 - Opaque or transparent backgrounds.
 - Square solid borders with a common opaque color on all positive-width sides,
@@ -47,9 +78,8 @@ The initial profile supports:
 - Zero-width sides, including fragment-omitted edges, regardless of retained
   source paint on those sides.
 
-The borders are four nonoverlapping bands: full-width top and bottom, then left
-and right through the remaining middle. This leaves a transparent interior's
-existing paint intact. Partial alpha, different colors on positive-width sides,
+Borders leave a transparent interior's existing paint intact. Partial alpha,
+different colors on positive-width sides,
 mixed opaque/transparent sides and unsupported nonzero border styles return
 `pdf.ErrUnsupported`. This limit is local to the PDF adapter, not the layout loader.
 
@@ -78,8 +108,11 @@ serially. The PDF backend does not import pagelayout; the module dependency is
 confined to this integration package. Semantic text and display-list design
 remain deferred.
 
-Run `go test ./adapter/pagelayout`. Tests inspect serialized rectangles, colors
-and operators, including asymmetric borders, continuation edges, negative
-origins, transparent/empty paint and failures before mutation. A two-page test
-uses the existing typography bridge after preparation closes, covering an unused
-frame, a continued container and decorated atomic interiors.
+Run the executable example from the module directory:
+
+```sh
+go test ./adapter/pagelayout -run '^Example' -v
+```
+
+The callback example needs no fonts. Use `go test ./adapter/pagelayout` for the
+full package checks, which also use explicit sibling font fixtures.

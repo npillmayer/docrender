@@ -23,7 +23,8 @@ import (
 //
 // The result is borrowed for the call and never retained. Binding, range, paint
 // or glyph validation failure changes neither the page nor document font state.
-// Nonnil results with an empty range are no-ops. Use the Document serially.
+// A valid empty range draws nothing; the page, nonnil result, translation and
+// range are still validated. Use the Document serially.
 func (p *Page) PaintFragmentGlyphs(result *render.FragmentResult, glyphRange render.IndexRange, x, y float64) error {
 	if p == nil || p.owner == nil || result == nil || !finite(x) || !finite(y) {
 		return fmt.Errorf("%w: fragment result, page or origin", ErrInvalidInput)

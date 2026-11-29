@@ -1,11 +1,13 @@
 # Minimal traversal API and package placement
 
 **Status:** Neutral `pagelayout/paint` API and its typography bridge implemented,
-28 November 2026. Builds on the
+29 November 2026. Builds on the
 [box traversal sketch](box_paint_traversal_sketch.md) and the implemented
 [SelectedBox API](selected_box_subtree_api_proposal.md), following
 [REMARKS.md](REMARKS.md). Both traversal declarations below match the implementation;
-the PDF decoration adapter is implemented separately in docrender.
+the PDF decoration adapter is implemented separately in docrender and the
+[tytui demo](../../tytui/demo/README.md) connects them to actual selected pages.
+See [current status](STATUS.md).
 Paragraph painting retains the existing `khipu`/`typography` behavior. Semantic
 text and display-list design remain deferred.
 
@@ -20,8 +22,8 @@ text and display-list design remain deferred.
 
 `paint` imports root `pagelayout` for frozen `Page` values, plus `content`,
 `template` and core geometry types. Root `pagelayout`, `content` and `template`
-do not import `paint` or its typography bridge. The new bridge imports `paint`,
-`preparation/typography` and `typography/render`. Neither new package imports
+do not import `paint` or its typography bridge. The bridge imports `paint`,
+`preparation/typography` and `typography/render`. Neither package imports
 `docrender`, Folio or concrete font adapters.
 
 This keeps the graph acyclic and respects the existing
@@ -74,7 +76,7 @@ func WalkPage(
 order, frame decoration, ordinary-block decorations across all roots of that
 frame, then their paragraph contents. Atomic interiors enter only through the
 paragraph callback. No phase selector, custom comparator or `PaintOrder` interface
-is proposed.
+is exposed.
 
 The decoration callbacks consume complete decoration tasks in the specified local
 background-before-border order. They do not traverse descendants. `Box` receives

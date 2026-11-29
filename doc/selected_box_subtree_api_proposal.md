@@ -1,11 +1,12 @@
 # Minimal Go API for selected box inspection
 
-**Status:** Implemented inspection API, 28 November 2026. Refines the
+**Status:** Implemented inspection API, reviewed 29 November 2026. Refines the
 [box-paint context sketch](paint_context_data_sketch.md) under
 [REMARKS.md](REMARKS.md). The declarations are implemented in
 [pagelayout/content](../../pagelayout/content/selected.go). Paragraph painting keeps
-its existing relaxed rules; paint-order implementation, semantic text and
-display-list design remain outside this API.
+its existing relaxed rules. Paint traversal is implemented separately in
+`pagelayout/paint` and its typography bridge; semantic text and display-list design
+remain deferred. See [current status](STATUS.md).
 
 The style-span, glyph-cluster and ordering decisions already made by `khipu` and
 `typography` are authoritative. The renderer does not revisit them to recover
@@ -151,8 +152,8 @@ contract based on addresses of copied fragment wrappers.
 The selected view supplies structural inputs to box/context painting. It does
 not determine stacking contexts or decoration/content phases. No speculative
 `ZIndex`, paint-phase or per-glyph scope fields are proposed. Existing box roles
-and frame descriptors remain available while the supported context and receiver
-policies are planned.
+and frame descriptors supply the implemented frame scopes, ordinary-block phases
+and atomic interiors. Broader context/effect support remains deferred.
 
 Parent accessors and alternate iterator forms can wait for a demonstrated need;
 an inspection walk can carry its ancestor path. The implementation captures a

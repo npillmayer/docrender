@@ -1,10 +1,12 @@
 # Minimal box painting over SelectedBox
 
 **Status:** Neutral traversal and typography join implemented for the two-page
-PDF spike, 28 November 2026.
+PDF spike, reviewed 29 November 2026.
 Uses the implemented [SelectedBox API](selected_box_subtree_api_proposal.md)
 and follows [REMARKS.md](REMARKS.md). The separate
 [PDF decoration adapter](pdf_decoration_adapter_sketch.md) is also implemented.
+The [tytui demo](../../tytui/demo/README.md) connects these packages to actual
+selected pages and complete PDF output; see [current status](STATUS.md).
 Display-list representation and semantic text remain deferred.
 
 The implemented algorithm has two box-level passes within a receiving frame: ordinary
@@ -13,7 +15,7 @@ their existing paragraph anchors, and apply the same two passes locally. The
 style-span, cluster, glyph-order and foreground decisions in `khipu`/`typography`
 remain authoritative.
 
-The [Go API and package proposal](box_paint_traversal_api_proposal.md) sketches
+The [Go API and package note](box_paint_traversal_api_proposal.md) documents
 `pagelayout/paint` for this fixed traversal and `pagelayout/paint/typography` for
 the paragraph/atomic join. Both packages are implemented. No display-list
 representation is selected.
@@ -176,9 +178,9 @@ the selected occurrences for that page. Complete atomic interiors keep their own
 full edges even beneath a continued ancestor. Nothing is carried forward as a
 page-height offset or repainted from the original whole paragraph.
 
-## Responsibilities and next checks
+## Responsibilities and evidence
 
-`pagelayout` remains the working owner of the required box/context ordering
+`pagelayout/paint` owns the required reduced box/context ordering
 algorithm. A typography-aware bridge joins paragraph output and atomic children
 without adding typography imports to `content`, template or root orchestration.
 `docrender` handles backend paint and font resources. The
@@ -202,9 +204,14 @@ These checks are executable in [paint tests](../../pagelayout/paint/paint_test.g
 alongside ownership, atomic-entry, cancellation and callback-failure coverage.
 The [typed bridge tests](../../pagelayout/paint/typography/paint_test.go) also check
 glyph-range submission around existing anchors after preparation closes. These
-tests do not draw glyphs or verify visual ink overlap. The existing paragraph
-regression cases remain unchanged. Semantic text, display-list design and general
-stacking/effect support stay deferred.
+tests do not draw glyphs or verify visual ink overlap. The
+[decoration integration test](../adapter/pagelayout/integration_test.go) and
+[PDF demo tests](../../tytui/demo/pdf_test.go) inspect serialized output from
+actual selected pages. The runnable embedded and file-based examples were also
+rendered for visual inspection during implementation. This is bounded spike
+evidence, not full CSS paint conformance. Existing paragraph regression cases
+remain unchanged. Semantic text, display-list design and general stacking/effect
+support stay deferred.
 
 Sources: [selected inspection](../../pagelayout/content/selected.go),
 [page/frame output](../../pagelayout/page.go),
