@@ -16,7 +16,8 @@ import (
 // zero-area fills and empty runs. Its dimensions and coordinates use big points,
 // top-left, Y down; dimensions imply neither clipping nor an ink-bounds check.
 // Batch boundaries have no public grouping or identity. This API does not define
-// a display-list representation, rewriting or semantic text.
+// a display-list representation or semantic text. Rewrite constructs another
+// immutable page without changing its source.
 type Page struct {
 	data *pageData
 }
@@ -77,7 +78,7 @@ func CapturePage(ctx context.Context, widthBP, heightBP float64, paint func(Targ
 	return Page{data: &pageData{widthBP: widthBP, heightBP: heightBP, ops: target.ops}}, nil
 }
 
-// Valid reports successful capture, not compatibility with an output backend.
+// Valid reports successful capture or rewriting, not backend compatibility.
 func (p Page) Valid() bool { return p.data != nil }
 
 // Size returns the page dimensions in big points, or zeros for an invalid page.

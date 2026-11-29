@@ -1,7 +1,7 @@
 // Package print defines immutable drawing values, complete page capture and
-// replay, and synchronous batch delivery for completed typography and decoration.
-// It performs no layout, shaping, CSS traversal, font parsing or backend resource
-// registration.
+// rewriting, replay, and synchronous batch delivery for completed typography and
+// decoration. It performs no layout, shaping, CSS traversal, font parsing or
+// backend resource registration.
 //
 // Construct a [FontRef] from the exact retained font resource and captured size
 // information. [NewFillRect] and [NewGlyphRun] create operations with explicit
@@ -16,6 +16,12 @@
 // boundaries or page storage. Pages retain drawing values and font resources,
 // not producer services. Capture does not establish backend compatibility or a
 // whole-page output transaction; its target expires when the callback returns.
+//
+// [Rewrite] visits a page in order and supplies a callback-scoped [Emit] to keep,
+// replace, delete or insert operations. It publishes a new page only after all
+// callbacks and emissions succeed, preserving the source on every path. Emitted
+// operations are not recursively transformed; a blank source invokes no callback.
+// No callback, context or producer service is retained in the result.
 //
 // [ReplayPage] submits a captured page to a [Target] in one complete batch,
 // including an empty batch for a blank page. It preserves operation order and
@@ -38,6 +44,6 @@
 // delivery interface and a capture target, not an output backend.
 //
 // A batch is a delivery and validation unit, not a print page or graphics group.
-// Semantic text, display-list representation, rewriting frameworks, transforms,
+// Semantic text, display-list representation, scoped graphics, transforms,
 // clipping and sheet composition are outside this package's current API.
 package print

@@ -3,7 +3,9 @@
 **Status:** Minimal `docrender/print` value API, both conversion adapters and the
 PDF `print.Target` implemented and used by `tytui/demo`. Complete print-page
 capture and replay are implemented as described in sections 12 and 13 and used by
-the demo for embedded and file-based inputs. Rewriting remains separate work.
+the demo for embedded and file-based inputs. The minimal `Rewrite` API in section
+14 is implemented and used for optional background suppression and text recoloring
+in both demo examples. Omitted rewrite options preserve their original output.
 Display-list representation remains open.  
 **Reviewed:** 29 November 2026.  
 **Basis:** [Print extension proposal](PRINT_EXTENSION_API.md), the implemented
@@ -12,7 +14,7 @@ Display-list representation remains open.
 
 The print extension fits between completed painting and PDF emission. Complete,
 immutable, inspectable pages now survive independently of the traversal and can
-be retained before backend resources are registered. General page rewriting,
+be retained before backend resources are registered. Group-aware rewriting,
 physical-page composition and their output contracts remain unimplemented.
 
 Semantic text remains deferred. The proposal's original-text, cluster-mapping,
@@ -27,10 +29,11 @@ describes the implemented minimal Go API and its ownership and validation
 contracts. Section 11 walks through filtering, recoloring and unsupported-font
 rejection. Section 12 describes implemented complete page capture using the
 existing neutral adapters, including ownership and failure contracts. Section 13
-describes implemented replay to a target, including batch boundaries, ownership and failure
-guarantees. Section 9's typography/decoration adapters and PDF target are
-implemented. Other output targets and the broader rewrite and composition APIs
-remain proposals.
+describes implemented replay to a target, including batch boundaries, ownership and
+failure guarantees. Section 14 describes implemented rewriting of captured pages,
+including ownership, ordering and failure contracts. Section 9's typography/decoration
+adapters and PDF target are implemented. Other output targets and the broader
+rewrite and composition APIs remain proposals.
 
 The [print package](../print/README.md) implements `FontRef`, immutable `Op` and
 `GlyphRun` values, `Batch`, the two error sentinels and the `Target` interface.
@@ -56,7 +59,12 @@ that boundary. [`ReplayPage`](../print/replay.go) delivers a captured page as on
 complete validation batch. [Replay tests](../print/replay_test.go), an
 [executable example](../print/replay_example_test.go) and
 [PDF rejection tests](../pdf/replay_test.go) cover batch boundaries, ownership,
-cancellation and failure behavior. Semantic text remains deferred.
+cancellation and failure behavior. [`Rewrite`](../print/rewrite.go) constructs a
+new immutable page without modifying its source; [tests](../print/rewrite_test.go)
+cover ownership, order, failure and replay, [internal tests](../print/rewrite_internal_test.go)
+cover unknown-operation rejection and emitter detachment, and an
+[executable example](../print/rewrite_example_test.go) demonstrates keep, replace,
+delete and insert. Semantic text remains deferred.
 
 ## 1. Position in the pipeline
 
@@ -64,7 +72,9 @@ Today, [tytui/demo](../../tytui/demo/pdf.go) receives selected pagelayout pages 
 calls `print.CapturePage` for each one. Inside capture, `paint/typography.WalkPage`
 uses `adapter/pagelayout.Decorations(target)` and
 `adapter/typography.FragmentGlyphs(target)`. After capture succeeds, the caller
-creates a `pdf.Page` from the captured dimensions and invokes `print.ReplayPage`.
+optionally applies `print.Rewrite` to suppress page/frame/box background fills or
+replace glyph paint, creates a `pdf.Page` from the resulting dimensions and
+invokes `print.ReplayPage`.
 `pdf.Page.Submit` preflights the entire page's batch before updating PDF streams
 and document-local resource state. Each page is replayed before the next is
 captured; the demo does not buffer a second document of print pages. Embedded and
@@ -80,8 +90,10 @@ flowchart TD
     C --> D["CapturePage: immutable print page"]
     D --> R["ReplayPage: one complete-page batch"]
     R --> F["PDF target: validation, drawing and resource registration"]
-    D -.-> E["Proposed rewrite, collect and sheet composition"]
-    E -.-> F
+    D -.-> E["Optional Rewrite: backgrounds and text color"]
+    E -.-> R
+    D -.-> S["Proposed collect and sheet composition"]
+    S -.-> F
     F --> G["PDF serialization"]
 ```
 
@@ -105,10 +117,11 @@ decisions or inspect the box tree.
 | [`Decorations`](../adapter/pagelayout/neutral.go) / [`PDFDecorations`](../adapter/pagelayout/decorations.go) | Validation, effective continuation edges, background/border geometry and CSS-to-BP conversion, with neutral batch and direct PDF bindings | Broader border geometry |
 | [`Page.PaintFragmentGlyphs`](../pdf/fragment.go) | Exact glyph placement, selected-range handling, retained-font adaptation and validation | Playback of rewritten glyph paint and general page-placement transforms |
 | [`Page.Submit`](../pdf/target.go) | Ordered neutral batch playback, including rewritten colors, with whole-batch preflight and staged resources | General page-placement transforms and broader graphics capabilities |
-| [`print.CapturePage` / `Page`](../print/page.go) | Complete capture publication, retained immutable resources and ordered operation inspection | General rewriting, playback grouping and sheet composition |
+| [`print.CapturePage` / `Page`](../print/page.go) | Complete capture publication, retained immutable resources and ordered operation inspection | Playback grouping and sheet composition |
+| [`print.Rewrite`](../print/rewrite.go) | Ordered keep/replace/delete/insert with immutable ownership and all-or-nothing result publication; optional demo background suppression/text recoloring | Page-boundary hooks and future group-aware rewriting |
 | [`print.ReplayPage`](../print/replay.go) | Complete-page single-batch submission with preserved order, resources and target error causes | Chunked replay, placement transforms and sheet composition |
 | [`pdf.Document` and `pdf.Page`](../pdf/document.go) | PDF streams, rectangle/glyph emission, document assembly and serialization | Backend-neutral inspection, rewriting, retained logical pages and sheet composition |
-| [`tytui/demo`](../../tytui/demo/README.md) | Real pagination, preparation release, complete-page capture before PDF page creation, replay and complete-output handling | Experiments with rewriting, buffering and physical-page composition |
+| [`tytui/demo`](../../tytui/demo/README.md) | Real pagination, preparation release, complete-page capture, optional background suppression/text recoloring, replay and complete-output handling | Broader rewrite policies, buffering and physical-page composition |
 
 ## 3. FragmentResult as retained drawing material
 
@@ -242,7 +255,7 @@ and clip coordinates still need explicit contracts.
 
 | Use case | Available now | Missing |
 | --- | --- | --- |
-| Suppress shading | Neutral page capture, paint roles and immutable batch filtering | General page rewriting and output integration |
+| Suppress shading | Neutral page capture, paint roles, immutable batch filtering and `Rewrite`; demo `-suppress-backgrounds` removes page/frame/box backgrounds while retaining borders | Selection of individual backgrounds rather than all supported background roles |
 | Highlight substituted fonts | Exact selected fonts and final glyph colors | Reliable attribution of why a font was selected, carried from font selection to print material |
 | Booklet/N-up | Completed logical page selection, fixed geometry and retainable print pages | Placement/composition, buffering policy and transformed PDF playback |
 
@@ -254,8 +267,8 @@ not an inference from font names or GIDs. The choice of metadata and its transpo
 remain open. They do not require semantic text or a new paragraph painting policy.
 
 `tytui` remains the integration playground. Its existing demo is an appropriate
-place to exercise capture, rewritten output and imposition when implementation
-is authorized. The library boundary should not take over demo/application policy.
+place to exercise further print policies and imposition; it already uses capture,
+optional rewriting and replay. The library boundary should not take over demo/application policy.
 
 ## 8. Publication, failures and remaining decisions
 
@@ -280,15 +293,18 @@ The print boundary therefore needs these contracts:
   as the current static TrueType and opaque-paint profile.
 
 Flat streams, nested operations, persistent structures and other representations
-remain candidates. Likewise, the public operation vocabulary, rewrite units,
-page identity, resource disposal, buffering lifecycle and scripting binding need
-their own design decisions. The inventory identifies reusable capabilities and
-missing contracts. The following decoupling proposal suggests a bounded first
+remain candidates. Likewise, extensions to the operation vocabulary, broader
+rewrite units, page identity, resource disposal, buffering lifecycle and scripting
+binding need their own design decisions. The inventory identifies reusable
+capabilities and missing contracts. The following decoupling proposal suggests a bounded first
 step without settling those decisions or reopening semantic text or paragraph
 painting. Section 12 defines the implemented scoped capture lifetime and
 complete-page publication contract for the current immutable drawing values.
 Section 13 defines one complete-page batch for replay, using the existing target
-validation contract. General output transactions, storage and rewriting remain open.
+validation contract. Section 14 defines implemented operation-level rewriting with
+all-or-nothing publication of a new page. General output transactions, storage
+and broader rewriting remain open. The demo exercises the current rewrite boundary
+through optional background suppression and text recoloring.
 
 ## 9. Proposed decoupling of drawing data from PDF
 
@@ -629,7 +645,8 @@ glyph placement, paint order and failure behavior, and exercises inspecting
 consumers alongside PDF. Both demo examples retain byte-identical PDFs and
 identical rendered pages after capture/replay migration.
 Retained pages and single-batch replay are now implemented through `CapturePage`
-and `ReplayPage`; rewriting and imposition can build on this boundary in later work.
+and `ReplayPage`. Section 14 implements rewriting on this boundary; the demo now
+uses it for optional print-paint changes. Imposition remains later work.
 
 The neutral values and interface portion in section 10, both conversion adapters
 and the PDF target are implemented and used by the demo, together with page
@@ -913,11 +930,12 @@ resource; it does not establish why a particular operation uses that font.
 `Batch` is only a delivery and validation unit. It is not a print page or graphics
 group, and captured pages expose no batch boundaries. Section 12 describes the
 implemented `Page` and capture APIs, and section 13 defines `ReplayPage` as one
-complete-page submission. `Rewrite`, placement transforms, clips, groups and sheet
-composition remain separate designs. Semantic text remains deferred,
-and no display-list representation is selected. The neutral value API, target interface and both
-conversion adapters and the PDF target are implemented and used by the demo;
-the demo now captures and replays complete pages. Additional output targets remain
+complete-page submission. Section 14 defines `Rewrite`; placement transforms,
+clips, groups and sheet composition remain separate designs. Semantic text
+remains deferred, and no display-list representation is selected. The neutral
+value API, target interface, both conversion adapters and the PDF target are
+implemented and used by the demo; the demo now captures and replays complete
+pages. Additional output targets remain
 separate work.
 
 ## 11. API walkthroughs and guarantees
@@ -1104,11 +1122,12 @@ transactions, scoped graphics and physical-sheet composition remain separate
 designs. Section 12 implements complete-page capture publication, which does not
 establish a whole-page output transaction. The concrete PDF target implements the
 batch validation guarantee, and the demo now uses capture and replay to apply it
-to each complete page. The demo adds no rewrite layer.
+to each complete page. The demo can apply background suppression and text
+recoloring through `Rewrite` before replay.
 
 ## 12. Complete print-page capture
 
-**Status: implemented and used by the demo; rewriting remains separate work.**
+**Status: implemented and used by the demo, before optional rewriting and replay.**
 [`docrender/print`](../print/page.go) supplies an opaque `Page` and a scoped
 `CapturePage` function. Both neutral adapters remain unchanged: they receive a
 `Target`, which captures their submissions
@@ -1283,8 +1302,8 @@ from capture.
 
 This implementation adds only page dimensions, complete capture publication,
 retained ownership and ordered inspection of the current drawing vocabulary.
-Section 13 adds single-batch replay. Rewriting, other playback policies,
-transforms, clipping, sheet composition, font-substitution
+Section 13 adds single-batch replay and section 14 adds rewriting. Other playback
+policies, transforms, clipping, sheet composition, font-substitution
 attribution and scripting remain separate work. Semantic text remains deferred;
 display-list representation remains open. The demo captures each complete page
 before creating its PDF destination and replaying it, preserving the existing
@@ -1292,7 +1311,7 @@ traversal and paragraph painting rules.
 
 ## 13. Captured-page replay
 
-**Status: implemented and used by the demo; rewriting remains separate work.**
+**Status: implemented and used by the demo, after capture and optional rewriting.**
 [`ReplayPage`](../print/replay.go) submits an entire captured page as one batch
 through the existing `Target` interface. This gives replay a complete-page
 validation boundary without adding a target interface, replay options or public
@@ -1430,11 +1449,190 @@ operation grouping or graphics-state structure. Future scoped graphics need
 their own contracts; they must not inherit a representation from this initial
 replay helper.
 
-Rewriting, chunked replay, transforms, clipping and sheet composition remain
-separate work. Existing paragraph painting rules are preserved.
+Rewriting is implemented in section 14. Chunked replay, transforms, clipping and
+sheet composition remain separate work. Existing paragraph painting rules are preserved.
 Semantic text remains deferred and display-list representation remains open.
-The demo now exercises replay for embedded and file-based examples without adding
-rewriting APIs. Its errors distinguish capture, PDF destination creation and replay
+The demo exercises replay for embedded and file-based examples, optionally applying
+`Rewrite` first. Its errors distinguish capture, rewrite, PDF destination creation and replay
 by page number. Capture preserves traversal causes; PDF rejection during replay
 reports an operation index in the complete page's sequence. No partial PDF bytes
 are published, including when a later page fails after earlier pages replayed.
+
+## 14. Captured-page rewriting
+
+**Status: implemented and optionally used by both demo examples.**
+[`Rewrite`](../print/rewrite.go) constructs a new immutable page by transforming
+the operations of an existing captured page. Each source operation can emit zero, one or multiple
+operations, supporting keep, replace, delete and insert without a public mutable
+builder or separate edit objects. The source remains unchanged on every path.
+
+This follows the original proposal's `Emit`/`Transform` model, adding a context
+parameter to match capture and replay. It operates on completed drawing values;
+it does not revisit layout, CSS paint traversal or paragraph shaping.
+
+### 14.1 Minimal API
+
+The declarations below summarize the implemented API; bodies are omitted:
+
+```go
+package print
+
+import "context"
+
+// Emit appends an immutable operation to the prospective result.
+// It is valid only during the current Transform invocation.
+type Emit func(Op) error
+
+// Transform handles one source operation.
+// Returning nil accepts the operations emitted during this invocation,
+// provided every emission succeeded. Publication awaits the entire rewrite.
+type Transform func(op Op, emit Emit) error
+
+// Rewrite constructs a new page with src's dimensions.
+// Failure returns an invalid Page; src is always unchanged.
+func Rewrite(ctx context.Context, src Page, transform Transform) (Page, error)
+```
+
+The callback expresses each action through emission:
+
+| Action | Callback behavior |
+| --- | --- |
+| Keep | `return emit(op)` |
+| Replace | Construct a replacement and emit it instead of `op`, returning construction or emission errors. |
+| Delete | Return `nil` without emitting. |
+| Insert | Emit additional operations before or after emitting `op`, propagating each error. |
+
+For example, with a valid `original` page, context `ctx` and chosen `color.NRGBA`
+value `ink`, a caller can suppress box backgrounds and recolor text:
+
+```go
+revised, err := print.Rewrite(ctx, original,
+    func(op print.Op, emit print.Emit) error {
+        if op.Role() == print.RoleBoxBackground {
+            return nil
+        }
+        if op.Kind() == print.OpGlyphRun {
+            recolored, err := op.WithColor(ink)
+            if err != nil {
+                return err
+            }
+            return emit(recolored)
+        }
+        return emit(op)
+    })
+```
+
+`WithColor` preserves the run's font reference, glyph positions and glyph order.
+An insertion uses the same callback: emit a separately constructed operation,
+then emit the original, or reverse those calls to insert after it. Emitting the
+same operation more than once deliberately duplicates its drawing at the same
+coordinates; rewrite supplies no automatic placement.
+
+### 14.2 Ordering, dimensions and paragraph painting
+
+The ordering contract is:
+
+- Visit source operations once, synchronously and serially, in `Page.Walk` order.
+- Append emissions in callback order and in the order of calls within each
+  callback. Emitted operations are not recursively transformed in this pass.
+- Preserve every kept operation, including transparent paint, empty glyph runs
+  and zero-area fills. Perform no implicit filtering or merging.
+- Preserve page dimensions and the existing big-point, top-left, downward-Y
+  coordinate convention. Replacement and inserted operations use those same
+  page-local coordinates. There is no implicit translation, scaling, clipping or
+  layout, and drawing need not lie within page bounds.
+- Deleting every source operation produces a valid blank page with the original
+  dimensions. A successful result may be passed to another rewrite explicitly.
+
+Khipu/typography remain authoritative for style spans, clusters, glyph selection
+and horizontal ordering. Rewrite does not reconstruct these decisions or inspect
+source elements. Kept operations preserve the established paragraph/atomic
+interleaving; any deliberate deletion, replacement or insertion is the caller's
+print policy. Atomic composition and CSS box traversal remain upstream.
+
+A blank source invokes no transform, so this minimal API cannot insert into an
+initially blank page. `CapturePage` already supports constructing such a page.
+Before/after-page hooks remain deferred until a caller needs them; no sentinel
+operation is introduced to represent page boundaries.
+
+### 14.3 Ownership and lifetime
+
+| Boundary | Contract |
+| --- | --- |
+| Source page | Borrowed, never consumed or modified. It remains usable after success, callback failure, validation failure or cancellation. |
+| Operations | Input and emitted `Op` values are immutable and may be retained independently. Accessors expose no shared mutable storage. Existing constructors continue to copy caller-owned mutable inputs. |
+| Result | Retains only immutable drawing values and resources. It retains no transform, context, selected boxes, fragment results, live font services or backend bindings. |
+| Fonts and payloads | Unchanged geometry, glyph records and `FontRef` resources may be shared between source and result. Exact font bytes, physical em size and captured conversion remain available without producer services. No deep-copy strategy is prescribed. |
+| Emitter | Valid only during its particular transform invocation, with synchronous serial calls. It expires when that callback returns, including on failure or panic. Later calls wrap `ErrInvalidInput` and cannot change the accumulation or a published page, even during another callback. |
+| Concurrent use | Immutable pages may be inspected or rewritten concurrently. Each rewrite invokes its callback serially; callers synchronize their own wrapper variables and mutable callback state. |
+| Resource lifetime | Ordinary references retain immutable resources; no `Close` is needed under the current contract. The result remains usable independently of the source wrapper. |
+
+Accepted emissions remain private until the entire rewrite succeeds. On failure,
+private construction state is released without publishing a partial page.
+Retaining an expired emitter must not keep that accumulation available as a
+partially usable result. Rewrite retains no callback or backend target after it
+returns.
+
+### 14.4 Validation, cancellation and failures
+
+The guarantee is **all-or-nothing publication of the new page**. Every error
+returns `Page{}`; the source remains unchanged. Rewrite performs neutral
+validation using the existing operation and `FontRef` contracts, not backend
+capability checks. Constructor-established payload invariants need not be
+recomputed through font parsing or shaping.
+
+| Situation | Guarantee |
+| --- | --- |
+| Nil context, invalid source or nil transform | Return an error wrapping `ErrInvalidInput`; invoke no callback. |
+| Invalid emission | Reject the operation before accepting it and remember the first failure, even if the callback ignores the returned error. Malformed values wrap `ErrInvalidInput`; unknown kinds wrap `ErrUnsupported` rather than being silently discarded. |
+| Further emission after a failure | During the active callback, return the recorded failure and accept no additional drawing. After that callback returns, invoke no further source callbacks. |
+| Transform returns an error | Discard the complete prospective result, including emissions from earlier successful callbacks. Preserve the callback's cause. |
+| Cancellation | Check before traversal, between callbacks, during emission and before publication. Observed cancellation prevents publication and preserves the context error. Callback code cannot be forcibly interrupted and remains responsible for cancellation within its own work. |
+| Transform or emission panic | Propagate the panic, expire emitters and release private construction state. |
+| Successful rewrite with no emissions | Publish a valid blank page with the source dimensions. |
+| Emission through an expired emitter | Return `ErrInvalidInput` without changing any page or construction state. A late call cannot retroactively invalidate a published result. |
+
+Errors preserve underlying causes for `errors.Is` and `errors.As`, with the
+zero-based source-operation index and, for emission failures, the zero-based
+emission index within that callback where applicable. Independent callback,
+emission and cancellation causes are preserved without duplicating a recorded
+failure already wrapped by the callback. An ignored emission failure still
+prevents publication.
+
+Construction errors occurring before `emit` must be returned by the callback.
+Rewrite cannot detect an ignored constructor error, an intentionally omitted
+operation or arbitrary callback side effects. Its publication guarantee does not
+roll back those side effects. Output dimensions and neutral drawing validity are
+checked without registering backend resources or producing output.
+
+### 14.5 Replay, backend acceptance and scope
+
+Successful rewriting establishes a valid neutral page, not compatibility with a
+particular target. It performs no font discovery, font-program parsing, outline
+extraction, GID-bound checks or PDF registration. For example, a replacement run
+can have a structurally valid `FontRef` that the PDF target later rejects.
+
+`ReplayPage` submits the rewritten page through its existing contract:
+exactly one complete-page batch, including an empty batch for a blank result.
+Original adapter batch boundaries are not restored or exposed. Target validation
+can reject the entire rewritten page before drawing or published resource
+changes; emission and I/O failures retain the target's existing partial-effect
+policy. Rewrite adds no output rollback or automatic retry.
+
+The API defines observable transformation order and immutable ownership. It
+does not expose a public operation slice, prescribe private storage, or choose a
+flat or nested display list. Future scoped graphics and group-aware rewriting
+need their own validity and inspection contracts. Page-boundary hooks, placement
+transforms, clipping, sheet composition, font-substitution attribution and
+scripting remain separate work.
+
+Semantic text remains deferred and display-list representation remains open.
+The capture/replay APIs remain unchanged. The demo now offers
+`-suppress-backgrounds` and `-text-color '#204060'` independently or together,
+using a single rewrite pass after capture and before PDF destination creation.
+The first removes page/frame/box background fills while retaining borders; the
+second replaces glyph-run paint without changing fonts, glyph records or order.
+The CLI accepts opaque `#RRGGBB`; library callers can supply NRGBA, with backend
+alpha support still checked during replay. Both embedded and file-based examples
+retain their default output when the options are omitted. Errors publish no
+partial PDF bytes, including when a later page fails.

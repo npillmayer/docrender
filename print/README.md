@@ -2,7 +2,7 @@
 
 `print` defines immutable drawing data: retained font references, rectangle fills,
 positioned glyph runs, ordered submission batches and complete captured pages
-that can be replayed to a target.
+that can be rewritten and replayed to a target.
 Use it after layout and paragraph painting decisions are complete. It does no
 shaping, font parsing, outline extraction or backend resource registration.
 
@@ -76,8 +76,79 @@ needs no `Close`, and no producer services need to survive it. Backend capabilit
 checks remain separate: a captured page may contain a font or alpha value that
 PDF rejects. Capture neither registers PDF resources nor guarantees whole-page
 transactions during later output. `ReplayPage` supplies the single-batch delivery
-contract below. The demo exercises this path; rewriting remains separate work,
+contract below. The demo supports optional background suppression and text recoloring
+between capture and replay through `-suppress-backgrounds` and `-text-color '#204060'`;
 semantic text is deferred and display-list representation remains open.
+
+## Rewrite a captured page
+
+`Rewrite(ctx, page, transform)` constructs a new immutable page with the same
+dimensions. The callback receives each source operation in `Page.Walk` order and
+a temporary `Emit` function. Emit the input once to keep it, emit a replacement,
+emit nothing to delete it, or emit extra operations before/after it to insert
+drawing. Emitted operations are not recursively transformed. No implicit
+placement, clipping, glyph ordering or layout occurs.
+
+This complete helper removes box backgrounds and recolors glyph runs while
+preserving the remaining drawing and paragraph/atomic interleaving:
+
+```go
+package example
+
+import (
+    "context"
+    "image/color"
+
+    "github.com/npillmayer/docrender/print"
+)
+
+func RecolorText(ctx context.Context, source print.Page, ink color.NRGBA) (print.Page, error) {
+    return print.Rewrite(ctx, source, func(op print.Op, emit print.Emit) error {
+        if op.Role() == print.RoleBoxBackground {
+            return nil
+        }
+        if op.Kind() == print.OpGlyphRun {
+            recolored, err := op.WithColor(ink)
+            if err != nil {
+                return err
+            }
+            return emit(recolored)
+        }
+        return emit(op)
+    })
+}
+```
+
+The [executable rewrite example](rewrite_example_test.go) demonstrates all four
+actions, including inserting a mark after a recolored border. Inserted operations
+use the same page-local coordinates; emitting an operation twice deliberately
+duplicates its drawing. Deleting all operations yields a valid blank page. A
+blank source invokes no transform, so use `CapturePage` to construct a page when
+there are no source operations to transform.
+
+Source and result may share immutable drawing payloads and font resources; the
+source remains unchanged after success or failure. Callback operations may be
+retained. Emitters must be used synchronously and serially and expire after their
+particular callback returns, including before the next callback starts. Expired
+calls return `ErrInvalidInput` without affecting any page or construction state.
+
+Publication requires every callback and emission to succeed. Validation errors
+are remembered even if ignored; later emissions return the same failure and no
+further source callbacks run. Callback errors and cancellation also discard the
+entire prospective result and return an invalid page. Errors preserve causes and
+identify source-operation and per-callback emission indexes where applicable.
+Cancellation is checked before traversal, between callbacks, during emission and
+before publication; callback code checks its own long work. Panics propagate with
+emitters expired and construction state released. Return constructor errors that
+occur before emission: rewrite cannot detect ignored errors or undo arbitrary
+callback side effects.
+
+Rewriting performs neutral validation only. A rewritten page may still contain
+fonts or paint that a backend rejects. `ReplayPage` submits it through the same
+one-batch contract as a captured page. Rewriting retains no callback, context,
+producer services or backend state and exposes no storage representation. The
+demo offers optional background suppression and text recoloring through this
+boundary, preserving both examples' output when the options are omitted.
 
 ## Replay a captured page
 
@@ -139,7 +210,7 @@ that captured replay preserves direct output's resolved drawing.
 
 Replay performs no font parsing or backend resource registration itself. The
 single-batch delivery policy defines no display-list storage or graphics grouping.
-Chunking, rewriting, transforms and sheet composition remain
+Chunking, transforms and sheet composition remain
 separate work; semantic text stays deferred.
 
 ## Construct and submit a decoration
@@ -280,7 +351,7 @@ finalization and serialization remain outside this interface. A batch is not a
 graphics group, whole-page transaction or storage format.
 
 Semantic text, font-substitution attribution, display-list representation,
-transforms, clips, sheet composition and a general rewrite framework remain
+transforms, clips, sheet composition and group-aware rewriting remain
 separate work. See the
 [design and walkthroughs](../doc/PRINT_EXTENSION_API_DESIGN.md) for the wider plan.
 

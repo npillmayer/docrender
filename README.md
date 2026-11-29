@@ -7,7 +7,7 @@ selection, positions and paragraph painting.
 
 | Package | Use it for |
 | --- | --- |
-| [`print`](print/README.md) | Constructing immutable drawing values, capturing complete pages for inspection and replaying each page as one batch. `Target` defines delivery; `CapturePage` supplies a temporary capture target and `pdf.Page` consumes batches for output. |
+| [`print`](print/README.md) | Constructing immutable drawing values, capturing complete pages, rewriting their operations without changing the source and replaying each page as one batch. `Target` defines delivery; `CapturePage` supplies a temporary capture target and `pdf.Page` consumes batches for output. |
 | [`adapter/typography`](adapter/typography/README.md) | Converting selected `FragmentResult` glyph ranges into neutral batches for a caller-provided `print.Target`, preserving paragraph painting. |
 | [`pdf`](pdf/README.md) | Creating PDF pages, consuming neutral batches with complete-batch validation, painting through the direct APIs and serializing a document. |
 | [`adapter/pagelayout`](adapter/pagelayout/README.md) | Converting resolved page, frame and box decoration to neutral batches, or using the existing direct PDF binding. |
