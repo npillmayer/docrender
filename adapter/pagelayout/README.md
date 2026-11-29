@@ -69,8 +69,9 @@ finalization belong to the application.
 
 [`pdf.Page`](../../pdf/README.md#submit-neutral-batches) implements `print.Target`;
 create a page and pass it to both neutral adapters to use this path for PDF.
-The runnable [tytui/demo](../../../tytui/demo/README.md) uses this neutral path
-for embedded and file-based inputs. The direct binding below remains available;
+The runnable [tytui/demo](../../../tytui/demo/README.md) sends the neutral adapters
+to `print.CapturePage`, then replays each complete page to PDF with
+`print.ReplayPage`, for both embedded and file inputs. The direct binding below remains available;
 this package imports the PDF backend for `PDFDecorations`, while neutral
 conversion itself makes no PDF calls.
 

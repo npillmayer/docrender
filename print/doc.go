@@ -1,6 +1,7 @@
-// Package print defines immutable drawing values and synchronous batch delivery
-// for completed typography and decoration. It performs no layout, shaping, CSS
-// traversal, font parsing or backend resource registration.
+// Package print defines immutable drawing values, complete page capture and
+// replay, and synchronous batch delivery for completed typography and decoration.
+// It performs no layout, shaping, CSS traversal, font parsing or backend resource
+// registration.
 //
 // Construct a [FontRef] from the exact retained font resource and captured size
 // information. [NewFillRect] and [NewGlyphRun] create operations with explicit
@@ -8,6 +9,21 @@
 // Accessors return values; [Op.WithColor] shares immutable geometry without
 // changing the original operation. Constructed values can be retained and
 // inspected concurrently while callers keep their own wrapper variables stable.
+//
+// [CapturePage] supplies a temporary [Target] to a caller's paint traversal and
+// publishes an immutable [Page] only after the traversal and all submissions
+// succeed. [Page.Walk] exposes established painting order without exposing batch
+// boundaries or page storage. Pages retain drawing values and font resources,
+// not producer services. Capture does not establish backend compatibility or a
+// whole-page output transaction; its target expires when the callback returns.
+//
+// [ReplayPage] submits a captured page to a [Target] in one complete batch,
+// including an empty batch for a blank page. It preserves operation order and
+// resource ownership without consuming the page. Cancellation observed before
+// submission prevents the target call; once Submit starts, its result is
+// authoritative. Validation rejection leaves target drawing and published
+// resources unchanged. Emission failures follow the target's policy, with no
+// automatic retry or rollback of destination creation.
 //
 // Geometry uses fractional big points (1/72 inch), top-left, with Y increasing
 // downward. Glyph origins already contain shaping offsets, scale and page
@@ -19,9 +35,9 @@
 // the complete batch before committing output or published resource usage.
 // Unsupported capabilities wrap [ErrUnsupported]. Actual output failures follow
 // the target's documented partial-effect policy. This package provides the
-// interface, not a backend or a transaction implementation.
+// delivery interface and a capture target, not an output backend.
 //
 // A batch is a delivery and validation unit, not a print page or graphics group.
-// Semantic text, page storage, rewriting frameworks, transforms, clipping and
-// sheet composition are outside this package's current API.
+// Semantic text, display-list representation, rewriting frameworks, transforms,
+// clipping and sheet composition are outside this package's current API.
 package print

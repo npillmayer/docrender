@@ -7,7 +7,7 @@ selection, positions and paragraph painting.
 
 | Package | Use it for |
 | --- | --- |
-| [`print`](print/README.md) | Constructing immutable font references, rectangle/glyph operations and submission batches. `Target` defines delivery; `pdf.Page` implements it. |
+| [`print`](print/README.md) | Constructing immutable drawing values, capturing complete pages for inspection and replaying each page as one batch. `Target` defines delivery; `CapturePage` supplies a temporary capture target and `pdf.Page` consumes batches for output. |
 | [`adapter/typography`](adapter/typography/README.md) | Converting selected `FragmentResult` glyph ranges into neutral batches for a caller-provided `print.Target`, preserving paragraph painting. |
 | [`pdf`](pdf/README.md) | Creating PDF pages, consuming neutral batches with complete-batch validation, painting through the direct APIs and serializing a document. |
 | [`adapter/pagelayout`](adapter/pagelayout/README.md) | Converting resolved page, frame and box decoration to neutral batches, or using the existing direct PDF binding. |
@@ -17,8 +17,9 @@ selection, positions and paragraph painting.
 
 [`tytui/demo`](../tytui/demo/README.md) is the runnable integration playground.
 It loads HTML/CSS and page templates, selects actual pagelayout pages, and connects
-the typography bridge through the neutral decoration/glyph adapters to
-`pdf.Page.Submit`. From the **tytui module directory**:
+the typography bridge through neutral decoration/glyph adapters to
+`print.CapturePage`. Each complete page then reaches `pdf.Page.Submit` as one
+batch through `print.ReplayPage`. From the **tytui module directory**:
 
 ```sh
 go run ./demo/cmd/two-page-pdf
@@ -97,6 +98,9 @@ The neutral `print` package has its own construction and ownership contracts.
 the existing glyph and decoration callbacks to a caller-provided `print.Target`.
 `pdf.Page.Submit` implements this target with staged font preparation and
 complete-batch validation. The demo uses this path for both embedded and file inputs.
+The demo uses `print.CapturePage` and `print.ReplayPage`, capturing each complete
+immutable page before creating its PDF destination and delivering it as one
+validation batch. Rewriting and transformed page composition remain separate work.
 
 ## Development setup
 

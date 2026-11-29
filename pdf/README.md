@@ -48,8 +48,9 @@ For selected pages, pass the PDF page to both
 [`adapter/typography.FragmentGlyphs`](../adapter/typography/README.md), then use
 their callbacks with `paint/typography.WalkPage`. The bridge keeps the existing
 paragraph/atomic interleaving; page creation and finalization remain yours.
-The [tytui demo](../../tytui/demo/README.md) uses this neutral submission path for
-its embedded and file-based examples. The direct APIs below remain available.
+The [tytui demo](../../tytui/demo/README.md) sends the adapters to `print.CapturePage`
+and uses `print.ReplayPage` to submit each complete page as one PDF batch, for both
+embedded and file inputs. The direct APIs below remain available.
 
 `Submit` inspects all operations and stages required fonts before changing page
 streams, document bindings, resource names or used-glyph sets. A bad later font,

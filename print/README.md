@@ -1,19 +1,146 @@
 # print
 
 `print` defines immutable drawing data: retained font references, rectangle fills,
-positioned glyph runs and ordered submission batches. Use it after layout and
-paragraph painting decisions are complete. It does no shaping, font parsing,
-outline extraction or backend resource registration.
+positioned glyph runs, ordered submission batches and complete captured pages
+that can be replayed to a target.
+Use it after layout and paragraph painting decisions are complete. It does no
+shaping, font parsing, outline extraction or backend resource registration.
 
-`Target` is a synchronous delivery interface. This package provides no concrete
-output target, print-page container or display list. The
+`Target` is a synchronous delivery interface. `CapturePage` provides a temporary
+target that publishes an immutable page after successful painting. The
 [typography adapter](../adapter/typography/README.md) and
 [decoration adapter](../adapter/pagelayout/README.md) convert existing glyph ranges
 and resolved page/frame/box paint into batches for a caller-provided target.
 [`pdf.Page.Submit`](../pdf/README.md#submit-neutral-batches) implements the target
 with complete-batch preflight and private PDF font bindings. The runnable
-[tytui/demo](../../tytui/demo/README.md) connects both adapters to this PDF target
-for its embedded and file-based examples.
+[tytui/demo](../../tytui/demo/README.md) connects both adapters to `CapturePage`
+and calls `ReplayPage` for each complete page, for both embedded and file inputs.
+
+## Capture a complete page
+
+Pass the capture target to the existing neutral adapters. This complete helper
+accepts a selected pagelayout page and the caller's glyph orderer:
+
+```go
+package example
+
+import (
+    "context"
+
+    pgprint "github.com/npillmayer/docrender/adapter/pagelayout"
+    typrint "github.com/npillmayer/docrender/adapter/typography"
+    "github.com/npillmayer/docrender/print"
+    "github.com/npillmayer/pagelayout"
+    paintty "github.com/npillmayer/pagelayout/paint/typography"
+    "github.com/npillmayer/typography/render"
+)
+
+func Capture(ctx context.Context, selected *pagelayout.Page,
+    orderer render.GlyphOrderer) (print.Page, error) {
+    info := selected.Info()
+    return print.CapturePage(ctx, .75*float64(info.Width), .75*float64(info.Height),
+        func(target print.Target) error {
+            return paintty.WalkPage(ctx, selected, orderer,
+                pgprint.Decorations(target), typrint.FragmentGlyphs(target))
+        })
+}
+```
+
+The caller converts page dimensions to big points once. Capture preserves all
+submitted operations and their established order, including atomic interiors,
+transparent paint, empty runs and zero-area fills. It adds no clipping, translation
+or paragraph painting decisions. The producer is responsible for traversing the
+whole selected page and returning adapter/traversal errors; capture cannot detect
+omitted work or ignored errors that never reach `Submit`.
+
+`page.Size()` returns dimensions by value. `page.Walk(func(Op) error)` visits the
+current drawing vocabulary in order, with no exposed batch grouping or storage
+format. Visitors may retain immutable operations; their first error stops the walk
+without consuming or changing the page. A valid blank page invokes no visitor;
+the invalid zero page and nil visitors return `ErrInvalidInput`.
+
+The [standalone capture example](page_example_test.go) constructs and inspects a
+page without layout or fonts. The [two-page regression](../adapter/pagelayout/page_capture_test.go)
+uses both neutral adapters over actual selected pages, including continued boxes,
+atomic interiors and unused frames.
+
+The capture target is serial and usable only during the callback. Later submissions
+return `ErrInvalidInput`. Any submission failure prevents publication, even if the
+producer ignores it. Producer errors and cancellation also return an invalid page,
+preserving their causes. Cancellation is checked before the producer, during
+submissions and before publication; the traversal checks its own work. Panics
+propagate while still expiring the target and releasing construction state.
+
+Successful capture retains only immutable drawing data and font resources; it
+needs no `Close`, and no producer services need to survive it. Backend capability
+checks remain separate: a captured page may contain a font or alpha value that
+PDF rejects. Capture neither registers PDF resources nor guarantees whole-page
+transactions during later output. `ReplayPage` supplies the single-batch delivery
+contract below. The demo exercises this path; rewriting remains separate work,
+semantic text is deferred and display-list representation remains open.
+
+## Replay a captured page
+
+`ReplayPage(ctx, page, target)` sends the exact `Page.Walk` sequence in one
+synchronous `Submit` call. It preserves transparent paint, empty runs, zero-area
+fills and paragraph/atomic interleaving. A blank page submits one empty batch.
+Original adapter batch boundaries are not reconstructed, and replay adds no
+filtering, clipping, translation or scaling.
+
+The caller creates the destination with the desired dimensions. This complete
+helper appends a destination to a PDF document and replays an already captured page:
+
+```go
+package example
+
+import (
+    "context"
+
+    "github.com/npillmayer/docrender/pdf"
+    "github.com/npillmayer/docrender/print"
+)
+
+func AppendCapturedPage(ctx context.Context, document *pdf.Document,
+    captured print.Page) error {
+    width, height := captured.Size()
+    destination, err := document.AddPage(width, height)
+    if err != nil {
+        return err
+    }
+    return print.ReplayPage(ctx, captured, destination)
+}
+```
+
+Replay cannot check target dimensions: `Target` exposes only `Submit`. The caller
+owns serialization and complete-output publication. Replay rejection does not
+undo the helper's `AddPage` call. The [executable replay example](replay_example_test.go)
+instead uses an inspecting target and demonstrates that two capture submissions
+become one replay batch.
+
+The batch may share immutable operation payloads and font resources with the
+source page. Targets may retain it safely. The page remains unchanged and reusable
+after success or failure, and replay retains no target. Independent targets may
+consume the same page concurrently; each target still requires serial use.
+
+Invalid arguments (including nil/typed-nil targets), preparation errors and
+cancellation observed before submission make no target call. Cancellation is
+checked before and during preparation and immediately before submission. Once
+`Submit` starts, its result is authoritative: replay cannot interrupt it and does
+not turn successful submission into a cancellation error afterward. Errors retain
+their causes for `errors.Is`/`errors.As`, and replay never retries.
+
+One batch makes the entire replay a validation unit under the target contract.
+A late unsupported font or paint value rejects all of that replay before drawing
+or published resource changes. Actual emission/I/O failures follow the target's
+documented partial-effect policy; replay adds no rollback. The [PDF regression](../pdf/replay_test.go)
+checks late rejection without changing earlier drawing, font bindings or glyph
+usage. The [two-page comparison](../adapter/pagelayout/pdf_target_test.go) verifies
+that captured replay preserves direct output's resolved drawing.
+
+Replay performs no font parsing or backend resource registration itself. The
+single-batch delivery policy defines no display-list storage or graphics grouping.
+Chunking, rewriting, transforms and sheet composition remain
+separate work; semantic text stays deferred.
 
 ## Construct and submit a decoration
 
@@ -110,6 +237,7 @@ sibling Gentium fixture; no installed-font or network discovery is involved.
 | `FontRef` | Copied resource wrapper, shared immutable bytes, captured size/scale | `Resource()` returns a wrapper by value; `EmSizeBP`, `UnitsToBP`, `Valid` |
 | `Op` / `GlyphRun` | Value attributes and copied glyph records; copies may share private frozen storage | `Kind`, `Color`, `Role`, typed `Rect`/`GlyphRun`, then `Font`, `GlyphCount`, `Glyph` |
 | `Batch` | Copied operation sequence; immutable operation payloads and resources remain shared | `Len`, `Op` |
+| `Page` | Captured dimensions and ordered drawing values; immutable payloads/resources may be shared | `Valid`, `Size`, `Walk` |
 
 Keep input wrappers and slices stable during construction. Afterward they can be
 reused without affecting the constructed values. Accessors expose no shared
@@ -151,8 +279,9 @@ A target may retain batches. Surface creation, dimensions, cancellation,
 finalization and serialization remain outside this interface. A batch is not a
 graphics group, whole-page transaction or storage format.
 
-Semantic text, font-substitution attribution, page storage, transforms, clips,
-sheet composition and a general rewrite framework remain separate work. See the
+Semantic text, font-substitution attribution, display-list representation,
+transforms, clips, sheet composition and a general rewrite framework remain
+separate work. See the
 [design and walkthroughs](../doc/PRINT_EXTENSION_API_DESIGN.md) for the wider plan.
 
 From the module root:

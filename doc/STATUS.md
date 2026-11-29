@@ -15,6 +15,8 @@ their names do not imply that those steps are still pending.
 | Boundary | Implementation and evidence |
 | --- | --- |
 | Neutral immutable drawing API | [`docrender/print`](../print/README.md) supplies captured font resources/sizes, immutable rectangle and glyph operations, recoloring, batches and a `Target` interface. Ownership, construction validation and examples are tested. |
+| Complete print-page capture | [`print.CapturePage`](../print/page.go) publishes an immutable page only after traversal and all submissions succeed. `Page.Walk` preserves ordered drawing and retained font resources. Tests cover ownership, cancellation, ignored failures, expired targets and capture from both neutral adapters over two selected pages. The demo now uses capture; rewriting remains separate work. |
+| Captured-page replay | [`print.ReplayPage`](../print/replay.go) submits the complete page in one batch, preserving order and immutable resources. Tests cover blank pages, ownership, cancellation before submission, authoritative target results, late PDF rejection without partial effects and equivalence over two selected pages. The demo replays each captured page before visiting the next. |
 | Neutral glyph conversion | [`docrender/adapter/typography`](../adapter/typography/README.md) converts each selected fragment glyph range into one complete batch, capturing font resources and preserving order, colors and placement. Tests cover ownership, late capture failures, range selection and atomic interleaving. |
 | Neutral decoration conversion | [`docrender/adapter/pagelayout.Decorations`](../adapter/pagelayout/README.md) converts each page/frame/box decoration to one complete batch with background/border roles, resolved positions and effective continuation edges. Tests join both neutral adapters over actual two-page output, including atomic interiors and unused frames. |
 | PDF batch target | [`pdf.Page.Submit`](../pdf/target.go) implements `print.Target`, with complete-batch validation and staged font bindings before stream/resource changes. Tests cover late rejection without partial effects, font sharing and direct/neutral drawing equivalence over two actual selected pages. |
@@ -23,7 +25,7 @@ their names do not imply that those steps are still pending.
 | Required box paint traversal | [`pagelayout/paint`](../../pagelayout/paint/README.md) owns frame attachment, ordinary-block decoration/content phases and scoped atomic entry. Frames include unused receivers; source styles and effective fragment edges are preserved. |
 | Typography join | [`pagelayout/paint/typography`](../../pagelayout/paint/typography/README.md) builds fragment results, submits glyph ranges and enters selected interiors at existing atomic anchors, once each. |
 | PDF output | [`docrender/pdf`](../pdf) pairs retained font bytes with private Folio models, emits authoritative glyph positions and opaque rectangle fills, and serializes a document. Neutral adapters feed `Page.Submit`; the direct APIs remain available. |
-| Runnable integration and complete output | [`tytui/demo.RenderPDF`](../../tytui/demo/pdf.go) loads, prepares, paginates, closes preparation and sends selected decoration/glyph batches through `pdf.Page.Submit`. It returns complete PDF bytes; the CLI replaces its destination only after successful generation and writing. Embedded and file-based examples use the same neutral path. |
+| Runnable integration and complete output | [`tytui/demo.RenderPDF`](../../tytui/demo/pdf.go) loads, prepares, paginates, closes preparation and captures each selected page through both neutral adapters. It then creates the PDF destination and replays the complete page as one batch. It returns complete PDF bytes; the CLI replaces its destination only after successful generation and writing. Embedded and file-based examples share this path. |
 | File-based experiments | The [demo](../../tytui/demo/README.md) accepts HTML, page-template HTML, separate content/template CSS and the same YAML font mappings as tycli. [`fontselection.LoadMapping`](../../tytui/fontselection/mapping.go) is shared by both callers. |
 
 The current development modules use Go 1.27.4; docrender pins Folio v0.11.0.
@@ -64,12 +66,14 @@ Both example PDFs pass qpdf validation and have been rendered with Poppler.
 [`folio-proof`](../cmd/folio-proof/main.go) remains a separate bottom-layer
 fixed-row proof; it is no longer the only runnable PDF evidence.
 
-The demo's neutral-adapter migration preserves both examples' page, glyph,
-atomic and continuation counts. Before/after Poppler renders are identical for
-all four pages. [Neutral-target failure tests](../../tytui/demo/neutral_test.go)
-check page/frame/box/glyph rejection without partial bytes, and
-[CLI regressions](../../tytui/demo/cmd/two-page-pdf/target_test.go) preserve existing
-output on rejection. Demo tests and race checks, plus tytui build/vet, pass.
+The demo's capture/replay migration preserves both examples' page, glyph, atomic
+and continuation counts. Both generated PDFs are byte-identical to the previous
+neutral-target versions; all four before/after Poppler renders are identical.
+[Failure tests](../../tytui/demo/neutral_test.go) retain traversal causes on capture
+failure, report page-wide operation indexes on replay rejection and publish no
+partial bytes even when page two fails after page one replayed. [CLI regressions](../../tytui/demo/cmd/two-page-pdf/target_test.go)
+preserve existing output on capture or replay failure. Demo tests and race checks,
+plus tytui build/vet and PDF validation, pass.
 
 ## Implementation limits and possible follow-ups
 
@@ -79,8 +83,12 @@ These are current limits, not an agreed next implementation sequence:
   existing direct PDF path, with typography and pagelayout adapters delivering
   glyph and decoration batches and `pdf.Page.Submit` consuming them. The demo now
   uses this integration. The PDF target implements complete-batch preflight; the
-  value API itself does not supply transaction machinery. Retained print pages
-  and other output targets remain separate work.
+  batch interface itself does not supply transaction machinery. `CapturePage`
+  now supplies complete capture publication and retained immutable pages, without
+  promising whole-page output transactions. `ReplayPage` submits one complete-page
+  validation batch; emission failures remain target-specific. The demo captures
+  and replays pages sequentially. Rewriting, transformed playback and other
+  output targets remain separate work.
   See the [print extension design](PRINT_EXTENSION_API_DESIGN.md).
 - **Decoration coverage:** PDF paint is opaque or transparent. Partial alpha,
   different colors/styles on positive-width border sides and richer border shapes
@@ -104,8 +112,8 @@ These are current limits, not an agreed next implementation sequence:
 
 - Semantic text: original-text retention in rendering results, extraction/search/
   copy guarantees, `/ToUnicode`, `/ActualText`, reading order and accessibility.
-- Display-list representation, recording/replay and general graphics-state APIs.
-  The current synchronous callbacks and PDF methods do not decide that design.
+- Display-list representation, transformed page playback and general graphics-state
+  APIs. Capture and single-batch replay do not choose those designs.
 - Broader CSS painting: authored stacking levels/positioned contexts, transforms,
   group opacity/blending, clipping, images, rich backgrounds, text decoration,
   outlines, rounded borders and generated content. These are extensions beyond

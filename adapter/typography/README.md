@@ -9,7 +9,8 @@ Supply a [`print.Target`](../../print/README.md) to `FragmentGlyphs`. The return
 callback matches pagelayout's typography bridge and can also be called directly.
 This package supplies conversion, not a concrete output backend. The runnable
 [tytui/demo](../../../tytui/demo/README.md) uses this adapter and neutral decoration
-conversion for its embedded and file-based examples.
+conversion with `print.CapturePage` and `print.ReplayPage` for its embedded and
+file-based examples, submitting each complete page as one PDF batch.
 [`pdf.Page.Submit`](../../pdf/README.md#submit-neutral-batches) implements
 `print.Target` for clients choosing the neutral path.
 
