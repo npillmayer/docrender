@@ -10,6 +10,13 @@ there is no manual page slicing or row placement in that integration.
 or `sketch` in their filenames now describe implemented contracts where marked;
 their names do not imply that those steps are still pending.
 
+For client code, start with the [documentation guide](README.md):
+[normal PDF output](../README.md#normal-pdf-output) uses the direct PDF methods
+and selected-page adapter, while [print extensions](../print/README.md) expose
+retained drawing for inspection and rewriting. The demo uses capture/replay
+internally and enables print-policy changes only when requested. Those
+implementation choices do not make the extension API a prerequisite for PDF use.
+
 ## Completed boundaries
 
 | Boundary | Implementation and evidence |

@@ -1,39 +1,31 @@
 # docrender
 
-Docrender supplies neutral immutable drawing values and writes positioned glyphs
-and simple box decoration to PDF. It consumes completed typography and pagelayout
-output; the chosen shaper and layout stages remain authoritative for glyph
-selection, positions and paragraph painting.
+Docrender writes completed typography and simple box decoration to PDF. The
+chosen shaper and layout stages remain authoritative for glyph selection,
+positions and paragraph painting. HTML/CSS loading and pagination belong to the
+upstream modules; docrender consumes their results.
 
-| Package | Use it for |
+Choose the guide for the work you want to do:
+
+| Your goal | Start here |
 | --- | --- |
-| [`print`](print/README.md) | Constructing immutable drawing values, capturing complete pages, rewriting their operations without changing the source and replaying each page as one batch. `Target` defines delivery; `CapturePage` supplies a temporary capture target and `pdf.Page` consumes batches for output. |
-| [`adapter/typography`](adapter/typography/README.md) | Converting selected `FragmentResult` glyph ranges into neutral batches for a caller-provided `print.Target`, preserving paragraph painting. |
-| [`pdf`](pdf/README.md) | Creating PDF pages, consuming neutral batches with complete-batch validation, painting through the direct APIs and serializing a document. |
-| [`adapter/pagelayout`](adapter/pagelayout/README.md) | Converting resolved page, frame and box decoration to neutral batches, or using the existing direct PDF binding. |
-| [`cmd/folio-proof`](cmd/folio-proof/README.md) | Running a small fixed-row glyph/paint proof against explicit local fonts. |
+| Produce a PDF from settled glyphs or selected pages | [Normal PDF output](#normal-pdf-output), then the [PDF package](pdf/README.md). No print-operation inspection or rewriting is required. |
+| Inspect, retain or change drawing before output | [Advanced: the print extension API](#advanced-the-print-extension-api), then the [print package](print/README.md). |
 
-## Run the HTML-to-PDF integration
+## Normal PDF output
 
-[`tytui/demo`](../tytui/demo/README.md) is the runnable integration playground.
-It loads HTML/CSS and page templates, selects actual pagelayout pages, and connects
-the typography bridge through neutral decoration/glyph adapters to
-`print.CapturePage`. Each complete page then reaches `pdf.Page.Submit` as one
-batch through `print.ReplayPage`. From the **tytui module directory**:
+Start with `pdf.Document`, add pages, paint the completed material, and call
+`WriteTo` after all pages succeed. Use `Page.PaintFragmentGlyphs` for a retained
+typography fragment, or `BindFont` and `Page.PaintGlyphs` for individual positioned
+glyphs. `Page.FillRect` supplies simple decoration.
 
-```sh
-go run ./demo/cmd/two-page-pdf
-```
+For selected pagelayout pages, use
+[`PDFDecorations` with `Page.PaintFragmentGlyphs`](adapter/pagelayout/README.md#connect-a-selected-page-directly-to-pdf)
+in the existing `paint/typography.WalkPage` bridge. That bridge owns box traversal
+and atomic interiors. Your application owns the document, page delivery and
+destination I/O. This route needs no `print.Page`, `Transform` or custom `Target`.
 
-This produces `output/pdf/two-page-demo.pdf` using embedded two-page inputs and
-an explicit sibling Gentium Plus font. The
-[file-based notebook](../tytui/demo/testdata/notebook/README.md) supplies separate
-HTML, page-template, content CSS, template CSS and tycli-compatible font-mapping
-files. The demo guide documents the input flags and output-publication behavior.
-New pipeline examples and interactive experiments belong in tytui; reusable
-rendering behavior belongs in the libraries here.
-
-## Create a PDF directly
+### Create a PDF directly
 
 This complete program creates one page with an opaque rectangle. It needs no
 fonts and leaves destination I/O to the application:
@@ -72,6 +64,28 @@ The [PDF guide](pdf/README.md) shows retained-fragment and individual-glyph use.
 The [pagelayout guide](adapter/pagelayout/README.md) shows how to consume selected
 pages without adding another traversal or coordinate transform.
 
+### Run the HTML-to-PDF integration
+
+[`tytui/demo`](../tytui/demo/README.md) is the runnable integration playground.
+It loads HTML/CSS and page templates, selects actual pagelayout pages and writes
+PDF using the existing typography bridge. From the **tytui module directory**:
+
+```sh
+go run ./demo/cmd/two-page-pdf
+```
+
+This produces `output/pdf/two-page-demo.pdf` using embedded two-page inputs and
+an explicit sibling Gentium Plus font. The
+[file-based notebook](../tytui/demo/testdata/notebook/README.md) supplies separate
+HTML, page-template, content CSS, template CSS and tycli-compatible font-mapping
+files. Use these inputs and the normal command when you just want PDF output.
+
+Internally the demo uses neutral adapters, `CapturePage` and `ReplayPage` for
+complete-page validation. Those are its orchestration choices; running the demo
+does not require implementing a print policy. Rewriting is disabled by default.
+The demo guide documents input flags and complete-output publication. New
+pipeline examples belong in tytui; reusable rendering belongs in these libraries.
+
 ## Supported PDF output and ownership
 
 - Coordinates use big points with a top-left origin and Y downward. Submission
@@ -93,14 +107,54 @@ representation. See the [status overview](doc/STATUS.md) for scope and remaining
 work, and the [backend audit](doc/folio_pdf_backend_integration_brief.md) for
 Folio-specific implementation details.
 
-The neutral `print` package has its own construction and ownership contracts.
-`adapter/typography.FragmentGlyphs` and `adapter/pagelayout.Decorations` connect
-the existing glyph and decoration callbacks to a caller-provided `print.Target`.
-`pdf.Page.Submit` implements this target with staged font preparation and
-complete-batch validation. The demo uses this path for both embedded and file inputs.
-The demo uses `print.CapturePage` and `print.ReplayPage`, capturing each complete
-immutable page before creating its PDF destination and delivering it as one
-validation batch. Rewriting and transformed page composition remain separate work.
+## Advanced: the print extension API
+
+Use [`docrender/print`](print/README.md) when you want access to print material
+before a backend consumes it: inspect operations and font references, remove
+backgrounds, recolor glyph runs, insert drawing or retain a page for later output.
+The extension operates on completed drawing, with immutable values and no new
+shaping or CSS traversal.
+
+The usual workflow is:
+
+1. Feed the [neutral decoration](adapter/pagelayout/README.md#submit-neutral-decoration-and-glyphs)
+   and [glyph](adapter/typography/README.md) adapters to `print.CapturePage`.
+2. Inspect the result with `Page.Walk`, or create a changed page with `Rewrite`.
+   A transform emits zero, one or multiple operations to delete, keep, replace
+   or insert drawing. The original page remains usable.
+3. Create the destination PDF page from `Page.Size()` and call `ReplayPage`.
+   The existing `pdf.Page` implements `print.Target`; no custom target is needed
+   for PDF output. Implement a target only if you need a different consumer.
+
+For a runnable example, from the **tytui module directory**:
+
+```sh
+go run ./demo/cmd/two-page-pdf \
+  -suppress-backgrounds -text-color '#204060' \
+  -o output/pdf/rewritten.pdf
+```
+
+Both options work with the embedded and file-based examples. Suppression removes
+page/frame/box backgrounds while retaining borders; recoloring changes glyph paint
+without changing fonts, positions or order. Omit the flags for the original output.
+
+Capture and rewrite publish a complete immutable result or return an invalid
+page. They validate neutral data, so PDF can still reject unsupported fonts or
+paint. Replay submits one complete-page batch for PDF validation; serialization
+and publication of the output file remain the application's responsibility.
+Direct painting validates each call, and direct neutral submission validates each
+batch; neither acquires a whole-page guarantee merely by using the PDF backend.
+
+Neutral adapters can also submit straight to `pdf.Page` without capturing or
+rewriting anything. The shared batch boundary supports both kinds of client;
+retained pages and transformations are optional. See the [print guide](print/README.md)
+for API examples and the [extension design](doc/PRINT_EXTENSION_API_DESIGN.md)
+for detailed ownership, ordering and failure contracts. Page composition,
+transformed playback and a public display-list representation remain open.
+
+The [documentation index](doc/README.md) separates client guides from pipeline
+design notes. [`cmd/folio-proof`](cmd/folio-proof/README.md) is a smaller direct-PDF
+proof using fixed rows, useful for inspecting the font/backend boundary.
 
 ## Development setup
 

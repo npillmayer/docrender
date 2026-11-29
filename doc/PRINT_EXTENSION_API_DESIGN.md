@@ -12,6 +12,13 @@ Display-list representation remains open.
 [rendering pipeline](docrender_rendering_pipeline_folio_handoff.md), and
 [REMARKS.md](REMARKS.md).
 
+**Audience:** advanced print-extension users and maintainers. For ordinary PDF
+output, start with the [PDF client guide](../pdf/README.md) and the
+[direct selected-page example](../adapter/pagelayout/README.md#connect-a-selected-page-directly-to-pdf).
+They require no retained print page or rewrite policy. For using the extension
+API, the [print package guide](../print/README.md) supplies client examples; this
+document explains its contracts and remaining design questions.
+
 The print extension fits between completed painting and PDF emission. Complete,
 immutable, inspectable pages now survive independently of the traversal and can
 be retained before backend resources are registered. Group-aware rewriting,

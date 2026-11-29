@@ -2,18 +2,24 @@
 // drawing output. Box ordering, paragraph playback and atomic entry remain in
 // pagelayout; this adapter handles one supplied decoration at a time.
 //
-// Import as pgprint and pass [Decorations] a print.Target for neutral immutable
+// For normal PDF output, import as pgpdf and bind [PDFDecorations] to a pdf.Page
+// with CSS dimensions multiplied by 0.75. Pass the callbacks alongside
+// pdf.Page.PaintFragmentGlyphs to pagelayout/paint/typography.WalkPage. This path
+// requires no captured print page or transform. The caller owns page delivery
+// and document lifecycle.
+//
+// For the neutral boundary or print extensions, import as pgprint and pass
+// [Decorations] a print.Target for neutral immutable
 // batches. Combine its callbacks with docrender/adapter/typography.FragmentGlyphs
 // in pagelayout/paint/typography.WalkPage. Each decoration is validated and built
 // completely before one submission, with background before border operations.
 // Batches retain paint roles, all alpha values and no source/preparation handles.
 // A concrete drawing target must be supplied by the caller.
 //
-// [PDFDecorations] retains the direct PDF integration. Import as pgpdf for that
-// path, create a pdf.Page with CSS dimensions multiplied by 0.75, and pass the
-// callbacks alongside pdf.Page.PaintFragmentGlyphs to the same bridge. A PDF page
-// also implements print.Target for the neutral path. The caller owns page and
-// document lifecycle.
+// A pdf.Page can consume these batches directly. To inspect or rewrite drawing
+// first, use the temporary target from print.CapturePage with both adapters,
+// then print.Rewrite and print.ReplayPage as needed. Capture and rewriting retain
+// immutable values; they do not establish the PDF backend's font/paint support.
 //
 // Decoration geometry uses CSS pixels, top-left, Y down; the glyph callback's
 // translation is already in big points. Both adapters convert decoration units

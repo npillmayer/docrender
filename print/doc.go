@@ -3,6 +3,17 @@
 // decoration. It performs no layout, shaping, CSS traversal, font parsing or
 // backend resource registration.
 //
+// Use this extension API to inspect, retain or change completed print material,
+// or supply another output target. Normal PDF clients can use docrender/pdf's
+// direct painting methods and adapter/pagelayout.PDFDecorations without captured
+// pages or transformations. The shared neutral adapters can also submit directly
+// to pdf.Page; using the batch boundary does not require rewriting.
+//
+// For the extension workflow, feed the neutral adapters to [CapturePage], inspect
+// with [Page.Walk] or create a changed page with [Rewrite], then [ReplayPage] to a
+// destination. CapturePage supplies its own collector and pdf.Page implements
+// [Target], so PDF clients need not implement a custom target.
+//
 // Construct a [FontRef] from the exact retained font resource and captured size
 // information. [NewFillRect] and [NewGlyphRun] create operations with explicit
 // paint. [NewBatch] preserves their order and protects the supplied sequence.

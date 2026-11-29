@@ -4,79 +4,21 @@ Package `pdf` creates PDF 1.7 documents from settled glyph positions and opaque
 rectangle fills. Use it when typography/layout is complete. It performs no text
 shaping, line breaking, CSS traversal or atomic-box composition.
 
-Start with a zero-valued `Document`, call `AddPage`, paint each page, then call
-`WriteTo`. The [module example](../README.md#create-a-pdf-directly) is a complete
-font-free program. [Go examples](example_test.go) demonstrate document creation
-and glyph submission from a real retained typography fragment. The
-[batch example](target_example_test.go) demonstrates the neutral target interface.
+For normal PDF output, start with a zero-valued `Document`, call `AddPage`, paint
+each page, then call `WriteTo`. The [module example](../README.md#create-a-pdf-directly)
+is a complete font-free program. [Go examples](example_test.go) demonstrate
+document creation and glyph submission from a real retained typography fragment.
+No captured `print.Page`, rewrite callback or custom target is needed.
 
-## Submit neutral batches
+For selected pagelayout pages, use
+[`PDFDecorations` and `Page.PaintFragmentGlyphs`](../adapter/pagelayout/README.md#connect-a-selected-page-directly-to-pdf)
+with the existing typography bridge. It supplies box order and atomic interiors;
+the application supplies document creation, page delivery and serialization.
 
-`*pdf.Page` implements [`print.Target`](../print/README.md). `Submit` consumes
-rectangle fills and positioned glyph runs in batch order, using the same PDF
-emission and font-program sharing as the direct methods. It does not infer text,
-reorder glyphs or move them by nominal font widths.
-
-This complete helper writes one already-constructed batch:
-
-```go
-package example
-
-import (
-    "io"
-
-    "github.com/npillmayer/docrender/pdf"
-    "github.com/npillmayer/docrender/print"
-)
-
-func WriteBatch(out io.Writer, batch print.Batch) error {
-    var doc pdf.Document
-    page, err := doc.AddPage(595, 842)
-    if err != nil {
-        return err
-    }
-    if err := page.Submit(batch); err != nil {
-        return err
-    }
-    _, err = doc.WriteTo(out)
-    return err
-}
-```
-
-For selected pages, pass the PDF page to both
-[`adapter/pagelayout.Decorations`](../adapter/pagelayout/README.md) and
-[`adapter/typography.FragmentGlyphs`](../adapter/typography/README.md), then use
-their callbacks with `paint/typography.WalkPage`. The bridge keeps the existing
-paragraph/atomic interleaving; page creation and finalization remain yours.
-The [tytui demo](../../tytui/demo/README.md) sends the adapters to `print.CapturePage`
-and uses `print.ReplayPage` to submit each complete page as one PDF batch, for both
-embedded and file inputs. The direct APIs below remain available.
-
-`Submit` inspects all operations and stages required fonts before changing page
-streams, document bindings, resource names or used-glyph sets. A bad later font,
-GID or paint rejects the whole batch without drawing its prefix. Earlier batches
-remain unchanged. Unknown operation kinds are rejected, and paint roles do not
-affect rendering. A zero/empty batch is a no-op on a valid page.
-
-Use `errors.Is(err, print.ErrInvalidInput)` for malformed geometry, invalid GIDs,
-bad font programs or mismatched size/scale; use `print.ErrUnsupported` for excluded
-font formats or paint. Errors include the zero-based operation index and, for
-individual glyph failures, the index within that run. Backend causes and PDF
-sentinels are preserved for `errors.Is`/`errors.As`.
-
-Opaque and transparent paint are accepted; partial alpha is rejected even for
-empty runs or zero-area fills. Transparent fills/runs, zero-area fills and empty
-runs produce no output. Geometry is still checked, but no-ink runs do not parse
-fonts, register resources or check program-specific GID bounds. Visible runs
-require the static TrueType profile described below and an em size of at least
-`0.000001` bp, the stream's serialization precision. `FontRef.UnitsToBP` must
-agree with the exact program's units-per-em and em size; it never rescales origins.
-
-The batch is borrowed only during the call. Successful submission retains private
-PDF font bytes and state, without source batches, neutral references or upstream
-services. All returned submission errors occur before effects. Emission after
-preflight uses in-memory Folio calls with no error return; destination I/O and
-partial-write handling belong to `WriteTo`.
+If you need to inspect or alter print material first, use the
+[print extension guide](../print/README.md). This backend also accepts its output
+through [neutral batches](#submit-neutral-batches), described after the direct
+PDF methods and their lifetime rules below.
 
 ## Paint a retained fragment
 
@@ -205,6 +147,89 @@ selected-page delivery and temporary-file publication.
 There are no semantic-text, extraction/search, `ToUnicode`, `ActualText` or
 accessibility guarantees. Paragraph paint remains authoritative upstream;
 display-list design is separate from these immediate PDF methods.
+
+## Extension API output
+
+### Submit neutral batches
+
+This is the backend connection for clients using the neutral drawing boundary.
+It is also the final output step for the advanced capture/inspect/rewrite path.
+PDF-only clients can use the direct methods above; existing neutral clients may
+submit batches directly without introducing capture or rewriting.
+
+`*pdf.Page` implements [`print.Target`](../print/README.md). `Submit` consumes
+rectangle fills and positioned glyph runs in batch order, using the same PDF
+emission and font-program sharing as the direct methods. It does not infer text,
+reorder glyphs or move them by nominal font widths.
+
+This complete helper writes one already-constructed batch:
+
+```go
+package example
+
+import (
+    "io"
+
+    "github.com/npillmayer/docrender/pdf"
+    "github.com/npillmayer/docrender/print"
+)
+
+func WriteBatch(out io.Writer, batch print.Batch) error {
+    var doc pdf.Document
+    page, err := doc.AddPage(595, 842)
+    if err != nil {
+        return err
+    }
+    if err := page.Submit(batch); err != nil {
+        return err
+    }
+    _, err = doc.WriteTo(out)
+    return err
+}
+```
+
+For selected pages, pass the PDF page to both
+[`adapter/pagelayout.Decorations`](../adapter/pagelayout/README.md) and
+[`adapter/typography.FragmentGlyphs`](../adapter/typography/README.md), then use
+their callbacks with `paint/typography.WalkPage`. The bridge keeps the existing
+paragraph/atomic interleaving; page creation and finalization remain yours.
+For retained or editable print material, send both adapters to `print.CapturePage`,
+inspect with `Page.Walk` or create a changed page with `Rewrite`, then create a
+destination of the captured size and call `ReplayPage`. Replay sends the entire
+page as one batch; individual direct adapter submissions validate only their own
+batches. Neither path adds rollback for earlier calls or serialization failures.
+
+The [tytui demo](../../tytui/demo/README.md) uses capture/replay internally for both
+embedded and file inputs. Its optional `-suppress-backgrounds` and
+`-text-color '#204060'` flags demonstrate rewriting before PDF validation.
+Default invocation needs no extension policy. The
+[batch example](target_example_test.go) demonstrates a direct neutral submission.
+
+`Submit` inspects all operations and stages required fonts before changing page
+streams, document bindings, resource names or used-glyph sets. A bad later font,
+GID or paint rejects the whole batch without drawing its prefix. Earlier batches
+remain unchanged. Unknown operation kinds are rejected, and paint roles do not
+affect rendering. A zero/empty batch is a no-op on a valid page.
+
+Use `errors.Is(err, print.ErrInvalidInput)` for malformed geometry, invalid GIDs,
+bad font programs or mismatched size/scale; use `print.ErrUnsupported` for excluded
+font formats or paint. Errors include the zero-based operation index and, for
+individual glyph failures, the index within that run. Backend causes and PDF
+sentinels are preserved for `errors.Is`/`errors.As`.
+
+Opaque and transparent paint are accepted; partial alpha is rejected even for
+empty runs or zero-area fills. Transparent fills/runs, zero-area fills and empty
+runs produce no output. Geometry is still checked, but no-ink runs do not parse
+fonts, register resources or check program-specific GID bounds. Visible runs
+require the static TrueType profile described below and an em size of at least
+`0.000001` bp, the stream's serialization precision. `FontRef.UnitsToBP` must
+agree with the exact program's units-per-em and em size; it never rescales origins.
+
+The batch is borrowed only during the call. Successful submission retains private
+PDF font bytes and state, without source batches, neutral references or upstream
+services. All returned submission errors occur before effects. Emission after
+preflight uses in-memory Folio calls with no error return; destination I/O and
+partial-write handling belong to `WriteTo`.
 
 Run the executable examples from the module directory:
 

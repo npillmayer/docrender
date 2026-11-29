@@ -1,10 +1,27 @@
-# print
+# Print extension API
 
-`print` defines immutable drawing data: retained font references, rectangle fills,
-positioned glyph runs, ordered submission batches and complete captured pages
-that can be rewritten and replayed to a target.
-Use it after layout and paragraph painting decisions are complete. It does no
-shaping, font parsing, outline extraction or backend resource registration.
+This guide is for advanced clients that want to inspect, retain or change print
+material before output. `print` defines immutable font references, rectangle
+fills, positioned glyph runs, submission batches and captured pages. Use it after
+layout and paragraph painting decisions are complete; it performs no shaping,
+font parsing, outline extraction or backend resource registration.
+
+If your goal is normal PDF output, start with the [PDF guide](../pdf/README.md)
+and [direct selected-page integration](../adapter/pagelayout/README.md#connect-a-selected-page-directly-to-pdf).
+You do not need to construct operations, implement a target or write a transform
+to use those APIs.
+
+| Extension task | Workflow |
+| --- | --- |
+| Retain a complete page or inspect its drawing/fonts | `CapturePage` → `Page.Walk` → `ReplayPage` when ready to output. |
+| Suppress backgrounds, recolor runs, replace or insert drawing | `CapturePage` → `Rewrite` → `ReplayPage`. Keep the source page for another policy or output. |
+| Consume neutral drawing in another output backend or tool | Supply a `Target` to the neutral adapters, or replay a captured page to it. Implement the complete-batch validation contract below. |
+
+`pdf.Page` already implements `Target` for PDF. A custom target is not required
+for inspection or rewriting, either: `CapturePage` supplies the temporary
+collector. The usual advanced caller writes only its inspection or transform
+callback. The [construction examples](#construct-and-submit-a-decoration) later
+in this guide cover clients that also need to create their own drawing.
 
 `Target` is a synchronous delivery interface. `CapturePage` provides a temporary
 target that publishes an immutable page after successful painting. The
@@ -15,6 +32,10 @@ and resolved page/frame/box paint into batches for a caller-provided target.
 with complete-batch preflight and private PDF font bindings. The runnable
 [tytui/demo](../../tytui/demo/README.md) connects both adapters to `CapturePage`
 and calls `ReplayPage` for each complete page, for both embedded and file inputs.
+Its default invocation writes normal PDF without a rewrite policy; optional
+`-suppress-backgrounds` and `-text-color '#204060'` demonstrate the extension API.
+The shared adapters can also submit directly to `pdf.Page` without a retained
+page. Capture and rewriting are optional uses of the neutral boundary.
 
 ## Capture a complete page
 

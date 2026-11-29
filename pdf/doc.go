@@ -6,19 +6,31 @@
 // # Creating a document
 //
 // Start with a zero-valued [Document], add pages with [Document.AddPage], paint
-// them, then serialize with [Document.WriteTo] to a caller-owned writer. Use
-// [Page.Submit] to consume immutable docrender/print batches: Page implements
-// print.Target with complete-batch validation and staged font preparation.
-// [Page.PaintFragmentGlyphs] also accepts retained typography results directly.
+// them, then serialize with [Document.WriteTo] to a caller-owned writer.
+// [Page.PaintFragmentGlyphs] accepts retained typography results directly.
 // For individual positioned glyphs, use [Document.BindFont] followed by [Page.PaintGlyphs].
 // [Page.FillRect] needs no fonts. Each document must be used serially; do not
-// copy a used Document or a Page.
+// copy a used Document or a Page. These normal PDF methods require no captured
+// print pages, transformation callback or custom target.
 //
 // For selected pagelayout pages, the companion package
 // github.com/npillmayer/docrender/adapter/pagelayout supplies decoration callbacks.
-// Connect its Decorations(page) and docrender/adapter/typography.FragmentGlyphs(page)
-// to pagelayout/paint/typography.WalkPage. That traversal owns box order and atomic
-// entry. The PDFDecorations/Page.PaintFragmentGlyphs direct path also remains usable.
+// Connect its PDFDecorations(page) and [Page.PaintFragmentGlyphs] to
+// pagelayout/paint/typography.WalkPage. That traversal owns box order and atomic
+// entry; the application owns page delivery and serialization.
+//
+// # Output from the print extension API
+//
+// Advanced clients can use docrender/print to capture, inspect and rewrite
+// immutable drawing before PDF output. [Page.Submit] consumes its batches: Page
+// implements print.Target with complete-batch validation and staged font
+// preparation. print.ReplayPage delivers a captured or rewritten page in one
+// complete-page batch. The PDF backend still decides font and paint support.
+//
+// Neutral clients may also connect adapter/pagelayout.Decorations(page) and
+// adapter/typography.FragmentGlyphs(page) directly to the same traversal, without
+// capture or rewriting. Those calls validate individual batches. Use
+// print.ReplayPage to submit the complete page as one validation batch.
 //
 // # Coordinates and paint
 //

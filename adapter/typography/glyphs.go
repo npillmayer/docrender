@@ -2,6 +2,12 @@
 // print batches. Import it as typrint to distinguish it from the typography
 // module and pagelayout's typography paint bridge.
 //
+// Use this adapter for a neutral Target or the print extension workflow: capture
+// a page, inspect or rewrite its operations, then replay to an output target.
+// Normal PDF clients can instead call pdf.Page.PaintFragmentGlyphs directly;
+// selected-page clients pair it with adapter/pagelayout.PDFDecorations. Neither
+// direct path requires captured print pages or transformation callbacks.
+//
 // Pass [FragmentGlyphs] as the glyph callback to
 // github.com/npillmayer/pagelayout/paint/typography.WalkPage, or call it directly
 // with an existing render.FragmentResult. Each call submits exactly one complete

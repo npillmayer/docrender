@@ -4,15 +4,78 @@ This package converts pagelayout's resolved page, frame and box decoration into
 drawing output. The traversal chooses what to paint and when; the adapter
 completes one decoration at a time, with background before borders.
 
-| Binding | Output |
-| --- | --- |
-| `Decorations(print.Target)` | One immutable batch per callback, with paint roles and resolved geometry. |
-| `PDFDecorations(*pdf.Page)` | The existing direct PDF rectangle fills. |
+Choose a binding according to the output you need. Normal PDF clients can start
+with the direct helper below; advanced clients can retain or change paint through
+the neutral binding. Both use the same pagelayout traversal and paragraph rules.
 
-## Submit neutral decoration and glyphs
+| Client | Binding | Output |
+| --- | --- | --- |
+| Normal PDF output | `PDFDecorations(*pdf.Page)` | Resolved decoration painted directly to the PDF page. Pair with `Page.PaintFragmentGlyphs`. |
+| Neutral output or extension API | `Decorations(print.Target)` | One immutable batch per callback, with paint roles and resolved geometry. Pair with `adapter/typography.FragmentGlyphs`. |
 
-Import this package as `pgprint`. Supply a target for the selected page and use
-both conversion adapters with the existing typography bridge:
+## Normal PDF output
+
+### Connect a selected page directly to PDF
+
+For normal PDF output, import this package as `pgpdf` and
+`pagelayout/paint/typography` as `paintty`. This complete helper appends one
+selected page to a caller-owned PDF document, without the print extension API:
+
+```go
+package example
+
+import (
+    "context"
+
+    pgpdf "github.com/npillmayer/docrender/adapter/pagelayout"
+    "github.com/npillmayer/docrender/pdf"
+    "github.com/npillmayer/pagelayout"
+    paintty "github.com/npillmayer/pagelayout/paint/typography"
+    "github.com/npillmayer/typography/render"
+)
+
+func AppendPage(ctx context.Context, doc *pdf.Document,
+    selectedPage *pagelayout.Page, orderer render.GlyphOrderer) error {
+    info := selectedPage.Info()
+    pdfPage, err := doc.AddPage(.75*float64(info.Width), .75*float64(info.Height))
+    if err != nil {
+        return err
+    }
+    return paintty.WalkPage(ctx, selectedPage, orderer,
+        pgpdf.PDFDecorations(pdfPage), pdfPage.PaintFragmentGlyphs)
+}
+```
+
+Supply a nonnil context/document, a valid frozen selected page produced using
+pagelayout's typography preparation adapter, and the pipeline's explicit glyph
+orderer. Keep the selected paragraphs' borrowed font resources usable through
+painting. The preparation session may already be closed. The decoration adapter
+itself needs no orderer or font service; the typography bridge consumes them.
+
+Use this helper in a `Sequence.Shipout` callback for each selected span, sharing
+one PDF document across all delivered pages. After all delivery succeeds, call
+`doc.WriteTo` once. If appending a page fails, discard that document or apply your
+own recovery policy; the helper does not remove the partially painted page.
+Binding alone creates no page, paints nothing and reports no errors. Invalid
+targets are reported when a callback is used.
+
+The [executable Go example](example_test.go) shows page/frame callbacks using a
+compiled template without content. For the complete load/prepare/paginate/deliver
+workflow, use the [tytui PDF demo](../../../tytui/demo/README.md) and its
+[file-based notebook](../../../tytui/demo/testdata/notebook/README.md). The demo
+uses the neutral binding and capture/replay internally with actual selected pages,
+but its normal invocation requires no print policy. It preserves existing output
+on failure. Paragraph painting remains governed by khipu/typography, including
+existing style-span, cluster and atomic-anchor decisions.
+
+## Extension API output
+
+### Submit neutral decoration and glyphs
+
+Use this binding when you want immutable drawing for inspection, rewriting or a
+target other than the direct PDF methods. Import this package as `pgprint`.
+Supply a target for the selected page and use both conversion adapters with the
+existing typography bridge:
 
 ```go
 package example
@@ -69,62 +132,18 @@ finalization belong to the application.
 
 [`pdf.Page`](../../pdf/README.md#submit-neutral-batches) implements `print.Target`;
 create a page and pass it to both neutral adapters to use this path for PDF.
-The runnable [tytui/demo](../../../tytui/demo/README.md) sends the neutral adapters
-to `print.CapturePage`, then replays each complete page to PDF with
-`print.ReplayPage`, for both embedded and file inputs. The direct binding below remains available;
-this package imports the PDF backend for `PDFDecorations`, while neutral
-conversion itself makes no PDF calls.
+For the [advanced extension workflow](../../print/README.md), pass the temporary
+target from `CapturePage` to both adapters instead. After capture, `Page.Walk`
+inspects drawing and `Rewrite` can filter by background role or replace paint
+without consulting the original boxes. `ReplayPage` then submits the retained
+page to PDF as one complete validation batch. Capture/rewrite success does not
+establish PDF font or paint support.
 
-## Connect a selected page directly to PDF
-
-Import this package as `pgpdf` and `pagelayout/paint/typography` as `paintty`.
-This complete helper appends one selected page to a caller-owned PDF document:
-
-```go
-package example
-
-import (
-    "context"
-
-    pgpdf "github.com/npillmayer/docrender/adapter/pagelayout"
-    "github.com/npillmayer/docrender/pdf"
-    "github.com/npillmayer/pagelayout"
-    paintty "github.com/npillmayer/pagelayout/paint/typography"
-    "github.com/npillmayer/typography/render"
-)
-
-func AppendPage(ctx context.Context, doc *pdf.Document,
-    selectedPage *pagelayout.Page, orderer render.GlyphOrderer) error {
-    info := selectedPage.Info()
-    pdfPage, err := doc.AddPage(.75*float64(info.Width), .75*float64(info.Height))
-    if err != nil {
-        return err
-    }
-    return paintty.WalkPage(ctx, selectedPage, orderer,
-        pgpdf.PDFDecorations(pdfPage), pdfPage.PaintFragmentGlyphs)
-}
-```
-
-Supply a nonnil context/document, a valid frozen selected page produced using
-pagelayout's typography preparation adapter, and the pipeline's explicit glyph
-orderer. Keep the selected paragraphs' borrowed font resources usable through
-painting. The preparation session may already be closed. The decoration adapter
-itself needs no orderer or font service; the typography bridge consumes them.
-
-Use this helper in a `Sequence.Shipout` callback for each selected span, sharing
-one PDF document across all delivered pages. After all delivery succeeds, call
-`doc.WriteTo` once. If appending a page fails, discard that document or apply your
-own recovery policy; the helper does not remove the partially painted page.
-Binding alone creates no page, paints nothing and reports no errors. Invalid
-targets are reported when a callback is used.
-
-The [executable Go example](example_test.go) shows page/frame callbacks using a
-compiled template without content. For the complete load/prepare/paginate/deliver
-workflow, use the [tytui PDF demo](../../../tytui/demo/README.md) and its
-[file-based notebook](../../../tytui/demo/testdata/notebook/README.md). The demo
-uses the neutral binding with actual selected pages and preserves existing output on
-failure. Paragraph painting remains governed by khipu/typography, including
-existing style-span, cluster and atomic-anchor decisions.
+The runnable [tytui/demo](../../../tytui/demo/README.md) uses this workflow for
+embedded and file inputs. Rewriting is opt-in through `-suppress-backgrounds`
+and `-text-color '#204060'`. The direct binding above needs none of these steps.
+This package imports PDF for `PDFDecorations`; neutral conversion itself makes
+no PDF calls.
 
 ## Geometry mapping for both bindings
 

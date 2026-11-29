@@ -5,6 +5,12 @@ positioned glyphs and opaque rectangle paint. It includes Latin ligatures,
 shaped spacing, Hebrew marks, several font sizes and colors. Rows are placed
 explicitly by the command; it does not perform pagination or CSS paint traversal.
 
+This command demonstrates the direct PDF APIs and needs no print extension
+policy. For library use, start with the [normal PDF guide](../../pdf/README.md).
+For inspecting or modifying completed print material, use the separate
+[print extension guide](../../print/README.md); the tytui demo's optional
+background-suppression and text-color flags exercise that path.
+
 For actual HTML/CSS page layout, use the
 [tytui PDF demo](../../../tytui/demo/README.md), including its
 [file-based notebook](../../../tytui/demo/testdata/notebook/README.md).

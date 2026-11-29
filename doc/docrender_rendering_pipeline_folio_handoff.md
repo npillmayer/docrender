@@ -9,10 +9,20 @@ adapter converts explicit glyph ranges and translations into neutral batches.
 Pagelayout's neutral traversal and typography bridge supply supported box order
 and atomic composition;
 `docrender/adapter/pagelayout.Decorations` supplies decoration batches to the same
-target. The demo feeds both adapters to `print.CapturePage`, then uses
+target. The demo feeds both adapters to `print.CapturePage`, optionally applies
+`print.Rewrite` for background suppression or text recoloring, then uses
 `print.ReplayPage` to deliver each complete page as one PDF validation batch.
 Tytui's caller owns document-level delivery and complete-output publication.
 Display-list design remains open; see [current status and remaining work](STATUS.md).
+
+This is an integration and ownership reference. Normal PDF clients can start
+with the [PDF guide](../pdf/README.md) and
+[direct selected-page adapter](../adapter/pagelayout/README.md#connect-a-selected-page-directly-to-pdf),
+without capturing or transforming print operations. Advanced clients that need
+retained, inspectable or editable drawing should use the
+[print extension guide](../print/README.md). Both routes keep the existing box
+and paragraph traversal; the demo's capture/replay choices are not mandatory
+steps for every PDF client.
 
 ## Objective
 
@@ -27,7 +37,7 @@ existing horizontal glyph/atomic traversal, settled positions and resolved color
 No glyph-level CSS ownership, logical reordering or source-element association is
 required by the page paint boundary.
 
-The implemented pipeline is:
+The demo's implemented pipeline, which also exercises the extension boundary, is:
 
 ```text
 completed pagelayout pages and selected paragraph fragments
@@ -44,6 +54,8 @@ completed pagelayout pages and selected paragraph fragments
        docrender adapters → immutable print batches
                          ↓
         CapturePage → complete immutable print page
+                         ↓
+         optional Rewrite → changed immutable page
                          ↓
            ReplayPage → one page submission batch
                          ↓
@@ -72,6 +84,7 @@ the current practical scope and do not create new renderer requirements.
 | Supported CSS box/context paint traversal | Neutral `pagelayout/paint` traversal and separate `paint/typography` bridge implemented. Paragraph painting keeps its existing rules. |
 | Page/frame/box decoration conversion | `docrender/adapter/pagelayout.Decorations`, bound to the selected page's `print.Target`. |
 | Complete page capture and replay | `docrender/print.CapturePage` retains immutable drawing; `ReplayPage` submits it as one batch. The demo invokes them sequentially for each selected page. |
+| Optional print-policy changes | `docrender/print.Rewrite` owns immutable publication and ordering; the demo's callback selects background suppression and text recoloring. Layout and paragraph rules remain upstream. |
 | PDF batch validation and drawing | `docrender/pdf.Page.Submit`; the direct drawing APIs remain available. |
 | Folio-specific fonts, resources, encoding and serialization | `docrender`. |
 | Document assembly and runnable integration | `tytui/demo.RenderPDF` and its CLI, including embedded/file inputs, font configuration and complete-output publication. |

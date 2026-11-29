@@ -5,14 +5,28 @@ immutable `print.Batch` submissions. Import it as `typrint`. It uses the glyphs,
 positions and colors already settled by khipu/typography, without shaping,
 reordering, font parsing or outline extraction.
 
+This is the glyph conversion adapter for the neutral drawing boundary and
+advanced print extensions. If you only want to paint a retained fragment to PDF,
+start with [`pdf.Page.PaintFragmentGlyphs`](../../pdf/README.md#paint-a-retained-fragment).
+For a whole selected page, the
+[direct pagelayout binding](../pagelayout/README.md#connect-a-selected-page-directly-to-pdf)
+also handles decoration and atomic interiors without captured print pages.
+
 Supply a [`print.Target`](../../print/README.md) to `FragmentGlyphs`. The returned
 callback matches pagelayout's typography bridge and can also be called directly.
 This package supplies conversion, not a concrete output backend. The runnable
 [tytui/demo](../../../tytui/demo/README.md) uses this adapter and neutral decoration
 conversion with `print.CapturePage` and `print.ReplayPage` for its embedded and
-file-based examples, submitting each complete page as one PDF batch.
+file-based examples, submitting each complete page as one PDF batch. Optional
+background suppression and text recoloring use `Rewrite` between those steps.
 [`pdf.Page.Submit`](../../pdf/README.md#submit-neutral-batches) implements
 `print.Target` for clients choosing the neutral path.
+
+For an extension, supply the capture target to `FragmentGlyphs`, then inspect or
+rewrite the resulting page through [`print`](../../print/README.md). Those steps
+retain exact font resources and glyph records independently of the fragment's
+borrowed services. `Page.PaintFragmentGlyphs` paints the original result directly;
+to output changed neutral operations, use `ReplayPage` or `pdf.Page.Submit`.
 
 ## Submit an existing fragment result
 
