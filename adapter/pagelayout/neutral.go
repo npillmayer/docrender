@@ -45,6 +45,7 @@ import (
 // Page creation, finalization and paragraph/atomic traversal belong to the caller.
 func Decorations(target print.Target) paint.Decorations {
 	return paint.Decorations{
+		Marker: func(m content.PlacedMarker, rect layout.Rect) error { return submitMarker(target, m, rect) },
 		Page: func(p template.PageInfo) error {
 			if err := submitDecoration(target, layout.Rect{W: p.Width, H: p.Height}, layout.Edges{}, p.Paint.Background, [4]content.BorderPaint{}, print.RolePageBackground); err != nil {
 				return fmt.Errorf("print decoration page: %w", err)

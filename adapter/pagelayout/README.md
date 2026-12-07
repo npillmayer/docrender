@@ -152,6 +152,7 @@ no PDF calls.
 | `Page` | Background over `(0, 0, Width, Height)`. The current page profile has no effective borders. |
 | `Frame` | Background over `BorderBox`, then borders from `Border` and the named border paints. `ContentBox` adds no translation. |
 | `Box` | Background over the supplied `pageBorder`, then borders from `Edges.Border` and top/right/bottom/left paint records. |
+| `Marker` | Retained local ink offset from the supplied page-local metric rectangle; disc/circle/square geometry and color are already resolved. |
 
 Each complete decoration draws its background first. Backgrounds cover the
 border rectangle, including padding; margins receive no paint. Source-root paint
@@ -215,3 +216,18 @@ go test ./adapter/pagelayout -run '^Example' -v
 
 The callback examples need no fonts. Use `go test ./adapter/pagelayout` for the
 full package checks, which also use explicit sibling font fixtures.
+
+## Outside geometric markers
+
+Both bindings supply `Decorations.Marker`. The neutral adapter emits one
+`RoleMarker` operation per selected occurrence: filled ellipse for disc, stroked
+ellipse for circle, filled rectangle for square. It converts the retained local
+ink plus the supplied page-local origin to big points once. It does not choose
+font, size, gap, color or placement. The direct PDF binding uses the same marker
+conversion and PDF batch preflight. Marker callbacks need no font resources.
+
+Capture/rewrite/replay retain these operations just like rectangles and glyphs;
+background suppression keeps them. Tytui's foreground recolor policy includes
+`RoleMarker`. No new page-layout or source traversal occurs at export. PDF's
+opaque/transparent paint restriction remains; partial-alpha markers fail batch
+preflight. See the [three-page proof fixture](../../../tytui/demo/testdata/outside-list.html).

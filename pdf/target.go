@@ -15,13 +15,14 @@ var _ print.Target = (*Page)(nil)
 // resource names or used-glyph sets. Failure leaves those states and previously
 // accepted output unchanged. A zero/empty batch is a no-op on a valid page.
 //
-// Fills and glyph runs paint in their supplied order; roles are descriptive.
+// Rectangle/ellipse fills, ellipse strokes and glyph runs paint in supplied
+// order; roles are descriptive.
 // Coordinates are final page-local big points, top-left, Y down. Every glyph
 // receives an absolute PDF text matrix with no reshaping, sorting, nominal-width
 // advance, baseline offset or second scale conversion.
 //
 // Opaque and transparent NRGBA paint are supported. Partial alpha is rejected,
-// including on empty runs or zero-area rectangles. Transparent fills/runs,
+// including on empty runs or zero-area geometry. Transparent fills/runs,
 // zero-area fills and empty runs produce no output. Their geometry is checked,
 // but no-ink runs do not parse/register fonts or check program-specific GID bounds.
 // Visible glyphs require static, single-face monochrome TrueType resources with
@@ -61,6 +62,8 @@ func (p *Page) Submit(batch print.Batch) error {
 		case print.OpFillRect:
 			r := paint.rect
 			p.fillRect(r.X, r.Y, r.W, r.H, paint.ink)
+		case print.OpFillEllipse, print.OpStrokeEllipse:
+			p.paintEllipse(paint.rect, paint.stroke, paint.ink)
 		case print.OpGlyphRun:
 			p.paintGlyphs(paint.glyphs)
 		}
@@ -75,6 +78,7 @@ type batchPaint struct {
 	rect   print.Rect
 	ink    color.NRGBA
 	glyphs []Glyph
+	stroke float64
 }
 
 // preparePaint inspects immutable input and stages bindings without encoding any
@@ -83,6 +87,18 @@ type batchPaint struct {
 func (p *Page) preparePaint(op print.Op, bindings *fontBindings, fonts map[print.FontRef]Font) (batchPaint, error) {
 	ink := op.Color()
 	switch op.Kind() {
+	case print.OpFillEllipse, print.OpStrokeEllipse:
+		r, stroke, _ := op.Ellipse()
+		if err := p.validateRect(r.X-stroke/2, r.Y-stroke/2, r.W+stroke, r.H+stroke); err != nil {
+			return batchPaint{}, err
+		}
+		if ink.A != 0 && ink.A != 255 {
+			return batchPaint{}, fmt.Errorf("%w: ellipse paint requires opaque RGB or transparent paint", ErrUnsupported)
+		}
+		if ink.A == 0 || r.W == 0 || r.H == 0 {
+			return batchPaint{}, nil
+		}
+		return batchPaint{kind: op.Kind(), rect: r, stroke: stroke, ink: ink}, nil
 	case print.OpFillRect:
 		r, _ := op.Rect()
 		if err := p.validateRect(r.X, r.Y, r.W, r.H); err != nil {

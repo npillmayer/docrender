@@ -131,7 +131,7 @@ func (c *pageCapture) Submit(batch Batch) error {
 	// reparse resources or impose backend capabilities on these neutral values.
 	for i, op := range batch.ops {
 		switch op.Kind() {
-		case OpFillRect, OpGlyphRun:
+		case OpFillRect, OpGlyphRun, OpFillEllipse, OpStrokeEllipse:
 		case OpInvalid:
 			c.err = invalid("capture batch operation %d is invalid", i)
 		default:

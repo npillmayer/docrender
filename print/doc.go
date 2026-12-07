@@ -15,7 +15,8 @@
 // [Target], so PDF clients need not implement a custom target.
 //
 // Construct a [FontRef] from the exact retained font resource and captured size
-// information. [NewFillRect] and [NewGlyphRun] create operations with explicit
+// information. [NewFillRect], [NewFillEllipse], [NewStrokeEllipse] and
+// [NewGlyphRun] create operations with explicit
 // paint. [NewBatch] preserves their order and protects the supplied sequence.
 // Accessors return values; [Op.WithColor] shares immutable geometry without
 // changing the original operation. Constructed values can be retained and

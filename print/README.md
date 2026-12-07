@@ -2,7 +2,8 @@
 
 This guide is for advanced clients that want to inspect, retain or change print
 material before output. `print` defines immutable font references, rectangle
-fills, positioned glyph runs, submission batches and captured pages. Use it after
+fills, filled/stroked ellipses, positioned glyph runs, submission batches and
+captured pages. Use it after
 layout and paragraph painting decisions are complete; it performs no shaping,
 font parsing, outline extraction or backend resource registration.
 
@@ -383,3 +384,16 @@ go test ./print -count=1
 go test -race ./print -count=1
 go test ./print -run '^Example' -v
 ```
+
+## Geometric ellipses
+
+`NewFillEllipse` uses a top-left bounding rectangle in big points.
+`NewStrokeEllipse` uses the stroke **centerline** rectangle plus finite positive
+stroke width, no larger than either diameter. Validation also checks the expanded
+outer ink bounds. `Op.Ellipse()` returns copied bounds/stroke; fill returns zero
+stroke. Both operations preserve color and `PaintRole` through batches,
+`WithColor`, capture, rewrite and replay. `RoleMarker` describes generated list
+symbols independently of their geometry; squares use `NewFillRect` with that
+role. No font resources are needed. Targets must handle these operation kinds
+or reject the whole batch before emission; PDF supports opaque/transparent
+ellipse paint and rejects partial alpha, as for its rectangle paint.

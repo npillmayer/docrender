@@ -158,8 +158,10 @@ PDF-only clients can use the direct methods above; existing neutral clients may
 submit batches directly without introducing capture or rewriting.
 
 `*pdf.Page` implements [`print.Target`](../print/README.md). `Submit` consumes
-rectangle fills and positioned glyph runs in batch order, using the same PDF
-emission and font-program sharing as the direct methods. It does not infer text,
+rectangle fills, filled/stroked ellipses and positioned glyph runs in batch order.
+Ellipse bounds and stroke width are retained in big points; no font is consulted
+for them. Rectangle/glyph emission and font-program sharing use the same path as
+the direct methods. It does not infer text,
 reorder glyphs or move them by nominal font widths.
 
 This complete helper writes one already-constructed batch:

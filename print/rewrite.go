@@ -115,7 +115,7 @@ func (e *rewriteEmitter) emit(op Op) error {
 		// Constructors establish immutable payload invariants; there is no
 		// reason to parse fonts or rescan glyphs when retaining an operation.
 		switch op.Kind() {
-		case OpFillRect, OpGlyphRun:
+		case OpFillRect, OpGlyphRun, OpFillEllipse, OpStrokeEllipse:
 		case OpInvalid:
 			err = invalid("cannot emit invalid operation")
 		default:

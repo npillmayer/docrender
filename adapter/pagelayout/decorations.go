@@ -67,6 +67,7 @@ import (
 // and retains no source, preparation, glyph or font data.
 func PDFDecorations(target *pdf.Page) paint.Decorations {
 	return paint.Decorations{
+		Marker: Decorations(target).Marker,
 		Page: func(p template.PageInfo) error {
 			if err := decorate(target, layout.Rect{W: p.Width, H: p.Height}, layout.Edges{}, p.Paint.Background, [4]content.BorderPaint{}); err != nil {
 				return fmt.Errorf("pdf decoration page: %w", err)

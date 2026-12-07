@@ -30,6 +30,9 @@ const (
 	OpFillRect
 	// OpGlyphRun draws ordered glyphs with one font and color.
 	OpGlyphRun
+	// OpFillEllipse and OpStrokeEllipse retain geometric ellipses, without fonts.
+	OpFillEllipse
+	OpStrokeEllipse
 )
 
 // PaintRole describes why paint was emitted, without affecting its geometry or
@@ -49,17 +52,21 @@ const (
 	RoleBorder
 	// RoleText identifies glyph paint; NewGlyphRun assigns it automatically.
 	RoleText
+	// RoleMarker is generated foreground paint, separate from backgrounds.
+	RoleMarker
 )
 
-// Op is an immutable drawing value. Construct it with NewFillRect or NewGlyphRun;
-// its zero value is invalid but safe to inspect. Copies may share private frozen
+// Op is an immutable drawing value. Construct it with NewFillRect,
+// NewFillEllipse, NewStrokeEllipse or NewGlyphRun. Its zero value is invalid but
+// safe to inspect. Copies may share private frozen
 // storage. No accessor exposes shared mutable storage.
 type Op struct {
-	kind OpKind
-	ink  color.NRGBA
-	role PaintRole
-	rect Rect
-	run  GlyphRun
+	kind   OpKind
+	ink    color.NRGBA
+	role   PaintRole
+	rect   Rect
+	run    GlyphRun
+	stroke float64
 }
 
 // NewFillRect constructs a fill with explicit NRGBA paint and descriptive role.
@@ -73,7 +80,7 @@ func NewFillRect(rect Rect, ink color.NRGBA, role PaintRole) (Op, error) {
 		rect.W < 0 || rect.H < 0 || !finite(rect.X+rect.W) || !finite(rect.Y+rect.H) {
 		return Op{}, invalid("rectangle coordinates or extent")
 	}
-	if role > RoleText {
+	if role > RoleMarker {
 		return Op{}, invalid("paint role %d", role)
 	}
 	return Op{kind: OpFillRect, ink: ink, role: role, rect: rect}, nil
@@ -138,7 +145,9 @@ func (op Op) WithColor(ink color.NRGBA) (Op, error) {
 
 // Only constructors can publish nonzero kinds. Their payloads have already been
 // validated and are immutable, so reuse need not rescan every glyph.
-func (op Op) valid() bool { return op.kind == OpFillRect || op.kind == OpGlyphRun }
+func (op Op) valid() bool {
+	return op.kind == OpFillRect || op.kind == OpGlyphRun || op.kind == OpFillEllipse || op.kind == OpStrokeEllipse
+}
 
 // GlyphRun is an immutable glyph payload obtained from Op.GlyphRun. Its font and
 // ordered records may be shared by copies. A zero run inspects as empty with an
