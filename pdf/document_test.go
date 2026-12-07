@@ -166,7 +166,7 @@ func TestTwoPagePositionsAndSharedFont(t *testing.T) {
 		t.Fatal("GIDs were remapped")
 	}
 	descriptor := resolve(t, r, cid.Get("FontDescriptor")).(*core.PdfDictionary)
-	backendFace := f12.program.embedded.Face()
+	backendFace := f12.program.face
 	ascent := descriptor.Get("Ascent").(*core.PdfNumber).FloatValue()
 	if math.Abs(ascent-float64(backendFace.Ascent())*1000/float64(backendFace.UnitsPerEm())) > 1e-6 {
 		t.Fatalf("descriptor ascent not in PDF units: %g", ascent)
@@ -265,7 +265,7 @@ func TestPaintValidationIsAtomic(t *testing.T) {
 	good := Glyph{Font: f, ID: 1, X: 10, Y: 20, Color: black}
 	bad := []Glyph{good, good, good, good, good}
 	bad[0].ID = 1 << 16
-	bad[1].ID = uint32(f.program.embedded.Face().NumGlyphs())
+	bad[1].ID = uint32(f.program.face.NumGlyphs())
 	bad[2].X = math.NaN()
 	bad[3].Font = foreign
 	bad[4].Color.A = 128

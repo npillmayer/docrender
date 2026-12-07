@@ -81,7 +81,7 @@ func (p *Page) validateGlyphs(glyphs []Glyph) error {
 		if g.Font.owner != p.owner || g.Font.program == nil {
 			return fmt.Errorf("%w: glyph %d has no font binding in this document", ErrInvalidInput, i)
 		}
-		if g.ID > math.MaxUint16 || int(g.ID) >= g.Font.program.embedded.Face().NumGlyphs() {
+		if g.ID > math.MaxUint16 || int(g.ID) >= g.Font.program.face.NumGlyphs() {
 			return fmt.Errorf("%w: glyph %d ID %d outside bound font", ErrInvalidInput, i, g.ID)
 		}
 		if !finite(g.X) || !finite(g.Y) || !finite(p.height-g.Y) {
@@ -112,7 +112,7 @@ func (p *Page) paintGlyphs(glyphs []Glyph) {
 		s.SetTextMatrix(1, 0, 0, 1, g.X, p.height-g.Y)
 		// Empty text registers exact GIDs without introducing a source-text
 		// dependency. WriteTo removes Folio's resulting placeholder ToUnicode.
-		s.ShowTextHex(program.embedded.EncodeGIDs([]uint16{uint16(g.ID)}, ""))
+		s.ShowTextHex(program.trueType.EncodeGIDs([]uint16{uint16(g.ID)}, ""))
 	}
 	s.EndText()
 	s.RestoreState()
@@ -217,7 +217,7 @@ func (d *Document) WriteTo(out io.Writer) (int64, error) {
 // normalizeDescriptor converts Folio's design-unit descriptor metrics to PDF's
 // 1000-em convention. These values describe the font; they never place glyphs.
 func normalizeDescriptor(desc *core.PdfDictionary, f *fontProgram) {
-	face := f.embedded.Face()
+	face := f.face
 	scale := 1000 / float64(face.UnitsPerEm())
 	for _, key := range []string{"Ascent", "Descent", "CapHeight"} {
 		if v, ok := desc.Get(key).(*core.PdfNumber); ok {

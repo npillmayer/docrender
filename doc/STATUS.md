@@ -33,6 +33,7 @@ implementation choices do not make the extension API a prerequisite for PDF use.
 | Required box paint traversal | [`pagelayout/paint`](../../pagelayout/paint/README.md) owns frame attachment, ordinary-block decoration/content phases and scoped atomic entry. Frames include unused receivers; source styles and effective fragment edges are preserved. |
 | Typography join | [`pagelayout/paint/typography`](../../pagelayout/paint/typography/README.md) builds fragment results, submits glyph ranges and enters selected interiors at existing atomic anchors, once each. |
 | PDF output | [`docrender/pdf`](../pdf) pairs retained font bytes with private Folio models, emits authoritative glyph positions and opaque rectangle fills, and serializes a document. Neutral adapters feed `Page.Submit`; the direct APIs remain available. |
+| Private CFF1 preparation | [CID-keyed CFF1 preparation](CFF1_PREPARATION.md) separates font metrics from embedding state and retains validated CFF metadata, GID-to-CID mappings and font-dictionary selection. Fixtures cover nonidentity CIDs, ownership and malformed inputs. **CFF PDF output remains gated** pending CID encoding and embedding. |
 | Runnable integration and complete output | [`tytui/demo.RenderPDF`](../../tytui/demo/pdf.go) loads, prepares, paginates, closes preparation and captures each selected page through both neutral adapters. Optional `print.Rewrite` applies background suppression/text recoloring before PDF destination creation and complete-page replay. It returns complete PDF bytes; the CLI replaces its destination only after successful generation and writing. Embedded and file-based examples share this path. |
 | File-based experiments | The [demo](../../tytui/demo/README.md) accepts HTML, page-template HTML, separate content/template CSS and the same YAML font mappings as tycli. [`fontselection.LoadMapping`](../../tytui/fontselection/mapping.go) is shared by both callers. |
 
@@ -117,8 +118,9 @@ These are current limits, not an agreed next implementation sequence:
   therefore does not imply complete PDF paint support.
 - **Font and PDF coverage:** the backend requires `ResourceFace` and static,
   single-face monochrome TrueType programs; demo fonts must also satisfy the
-  existing OpenType loader. Other face associations, CFF,
-  collections and variable/color fonts need separate work. Full programs are
+  existing OpenType loader. Private CID-keyed CFF1 preparation is implemented;
+  CFF PDF encoding/embedding and demo integration remain pending. Other face
+  associations, collections and variable/color fonts need separate work. Full programs are
   embedded; valid glyph-only subsetting and avoiding Folio's temporary subset work
   remain local backend follow-ups. PDF glyph-emission batching is also unimplemented.
 - **Precision and other consumers:** the current CSS `float32` composition is an

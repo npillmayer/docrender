@@ -135,7 +135,7 @@ func TestSubmitMixedOrderPositionsAndSharedPrograms(t *testing.T) {
 	if err := page(t, &other, 100, 100).Submit(batch); err != nil {
 		t.Fatal(err)
 	}
-	if other.fonts[0].embedded == d.fonts[0].embedded {
+	if other.fonts[0].trueType == d.fonts[0].trueType {
 		t.Fatal("mutable font state shared between documents")
 	}
 }
@@ -277,7 +277,7 @@ func TestSubmitOwnsResourcesAndKeepsPrintInputReusable(t *testing.T) {
 	}
 	resource, ref, op, batch = nil, print.FontRef{}, print.Op{}, print.Batch{}
 	runtime.GC()
-	if len(d.fonts) != 1 || !bytes.Equal(d.fonts[0].embedded.Face().RawData(), data) {
+	if len(d.fonts) != 1 || !bytes.Equal(d.fonts[0].face.RawData(), data) {
 		t.Fatal("document lost exact retained bytes")
 	}
 	r := parsed(t, encoded(t, &d))

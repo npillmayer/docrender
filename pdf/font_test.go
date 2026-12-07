@@ -70,7 +70,7 @@ func TestSameProgramDifferentProvenance(t *testing.T) {
 	}
 	var other Document
 	f3 := bind(t, &other, first, 12*dimen.BP)
-	if f1.program.embedded == f3.program.embedded {
+	if f1.program.trueType == f3.program.trueType {
 		t.Fatal("documents share mutable embedding state")
 	}
 }

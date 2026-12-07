@@ -68,6 +68,8 @@ display-list representation remains open.
   reference; semantic-text and composition ideas there remain deferred.
 - [Folio backend audit](folio_pdf_backend_integration_brief.md) is backend
   implementation reference. Normal clients need not depend on Folio types.
+- [CID-keyed CFF1 preparation](CFF1_PREPARATION.md) describes the private font
+  preparation foundation and the remaining work before enabling CFF PDF output.
 
 The remaining box, fragment and traversal sketches document design decisions and
 upstream boundaries. Use the package guides for client code and

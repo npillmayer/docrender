@@ -176,7 +176,7 @@ func TestFragmentPDFLigatureReuseAndTranslation(t *testing.T) {
 	if err := page(t, &other, 100, 100).PaintFragmentGlyphs(r, render.IndexRange{End: 2}, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	if d.fonts[0].embedded == other.fonts[0].embedded {
+	if d.fonts[0].trueType == other.fonts[0].trueType {
 		t.Fatal("documents share mutable font usage")
 	}
 }
