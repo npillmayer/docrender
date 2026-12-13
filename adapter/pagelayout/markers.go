@@ -8,30 +8,28 @@ import (
 	"github.com/npillmayer/pagelayout/content"
 )
 
-func submitMarker(target print.Target, m content.PlacedMarker, placed layout.Rect) error {
-	if nilTarget(target) {
-		return fmt.Errorf("%w: marker target required", print.ErrInvalidInput)
-	}
-	ink := m.Marker.Ink
-	r := print.Rect{X: .75 * (float64(placed.X) + float64(ink.X)), Y: .75 * (float64(placed.Y) + float64(ink.Y)), W: .75 * float64(ink.W), H: .75 * float64(ink.H)}
+// markerBatch translates local ink by the metric box origin. Its dimensions
+// include layout spacing, so only the retained ink determines the shape.
+// Circle bounds already describe the centerline, including the stroke inset.
+func markerBatch(m content.MarkerInfo, placed layout.Rect) (print.Batch, error) {
+	r := rectBP(
+		float64(placed.X)+float64(m.Ink.X), float64(placed.Y)+float64(m.Ink.Y),
+		float64(m.Ink.W), float64(m.Ink.H),
+	)
 	var op print.Op
 	var err error
-	switch m.Marker.Type {
+	switch m.Type {
 	case layout.ListMarkerDisc:
-		op, err = print.NewFillEllipse(r, m.Marker.Color, print.RoleMarker)
+		op, err = print.NewFillEllipse(r, m.Color, print.RoleMarker)
 	case layout.ListMarkerCircle:
-		op, err = print.NewStrokeEllipse(r, .75*float64(m.Marker.Stroke), m.Marker.Color, print.RoleMarker)
+		op, err = print.NewStrokeEllipse(r, bpPerPixel*float64(m.Stroke), m.Color, print.RoleMarker)
 	case layout.ListMarkerSquare:
-		op, err = print.NewFillRect(r, m.Marker.Color, print.RoleMarker)
+		op, err = print.NewFillRect(r, m.Color, print.RoleMarker)
 	default:
-		err = fmt.Errorf("%w: marker type", print.ErrUnsupported)
+		return print.Batch{}, fmt.Errorf("%w: marker type %v", print.ErrUnsupported, m.Type)
 	}
 	if err != nil {
-		return fmt.Errorf("print marker %d: %w", m.Marker.ID, err)
+		return print.Batch{}, err
 	}
-	batch, err := print.NewBatch(op)
-	if err != nil {
-		return err
-	}
-	return target.Submit(batch)
+	return print.NewBatch(op)
 }

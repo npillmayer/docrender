@@ -6,34 +6,20 @@ import (
 	"reflect"
 )
 
-// ReplayPage submits the complete page through exactly one synchronous
-// target.Submit call, preserving Page.Walk order and all operations, including
-// transparent paint, empty runs and zero-area fills. A valid blank page submits
-// one empty batch. Original adapter batch boundaries are not reconstructed.
+// ReplayPage calls [Target.Submit] once with all operations in [Page.Walk]
+// order. A blank page submits one empty batch. Use [Page.Size] to create
+// the destination. Replay preserves coordinates without scaling or clipping.
 //
-// An invalid page, nil context or nil/typed-nil target wraps ErrInvalidInput
-// without calling the target. Batch preparation and cancellation checks finish
-// before submission; cancellation observed before preparation, during preparation
-// or immediately before Submit returns the context error without a target call.
-// Once Submit starts, its result is authoritative: replay cannot interrupt it and
-// does not replace success with a later context error. Target errors preserve
-// their causes for errors.Is/errors.As. No submission is retried.
+// A nil context, invalid page or nil target (including a typed nil) wraps
+// [ErrInvalidInput]. Validation failures and cancellation observed during
+// preparation prevent submission. Once Submit starts, its result determines
+// the outcome even if ctx is canceled. Errors preserve their causes and
+// ReplayPage never retries.
 //
-// The whole page is one validation unit under the Target contract. Validation
-// rejection leaves previously accepted target drawing and published resource
-// state unchanged. Emission/I/O failures follow the target's partial-effect
-// policy; replay adds no rollback, including for earlier destination creation.
-// Successful capture alone does not establish target font or paint support.
-//
-// The page is borrowed, never consumed or modified. The batch may share its
-// immutable drawing data and font resources, and the target may retain it after
-// this call. Replay retains no target. A page may be replayed concurrently to
-// independent targets; each target must still be used serially.
-//
-// The caller owns destination creation, dimensions and serialization. Target
-// exposes no dimensions to check; replay neither clips nor transforms drawing.
-// No shaping, font parsing or resource registration occurs here. This submission
-// policy does not define display-list storage, rewriting or semantic text.
+// The target validates the whole page as one batch. Its emission and I/O
+// failure policy applies. A failure leaves the destination itself in place.
+// The page remains reusable and the target may retain the batch. Independent
+// targets may replay the same page concurrently.
 func ReplayPage(ctx context.Context, page Page, target Target) error {
 	if ctx == nil || !page.Valid() || nilTarget(target) {
 		return invalid("replay page requires context, valid page and target")

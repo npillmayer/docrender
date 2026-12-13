@@ -6,53 +6,38 @@ import (
 	"fmt"
 )
 
-// Page is a complete, immutable logical print page. Its zero value is invalid;
-// copies share private immutable drawing data and font resources. No producer,
-// layout, font service or backend state is retained, and no Close is needed.
-// Pages and operations obtained from them may be inspected concurrently while
-// callers keep their own wrapper variables stable.
+// Page is an immutable logical page created by [CapturePage] or [Rewrite].
+// Its zero value is invalid. Copies share drawing data and font resources
+// and may be inspected concurrently. A page needs no Close call.
 //
-// A page preserves the submitted painting order, including transparent paint,
-// zero-area fills and empty runs. Its dimensions and coordinates use big points,
-// top-left, Y down; dimensions imply neither clipping nor an ink-bounds check.
-// Batch boundaries have no public grouping or identity. This API does not define
-// a display-list representation or semantic text. Rewrite constructs another
-// immutable page without changing its source.
+// [Page.Walk] visits all submitted operations in paint order, including
+// transparent paint, zero-area fills and empty runs. Page dimensions use
+// big points. Drawing can extend beyond those dimensions.
 type Page struct {
 	data *pageData
 }
 
-// pageData holds the published drawing values. The sequence is private storage,
-// not a public display-list format; operation payloads and resources stay shared.
+// pageData shares immutable operations and resources across page copies.
 type pageData struct {
 	widthBP, heightBP float64
 	ops               []Op
 }
 
-// CapturePage invokes paint synchronously with a temporary capture Target. Width
-// and height must be positive and finite; ctx and paint must be nonnil. Invalid
-// arguments wrap ErrInvalidInput without invoking paint. An already canceled
-// context also prevents invocation.
+// CapturePage calls paint once with a temporary [Target] and returns the
+// drawing as a [Page]. Width and height must be finite and positive, in big
+// points. A nil context, nil callback or invalid size wraps [ErrInvalidInput]
+// without calling paint. An already canceled context also prevents the call.
 //
-// The producer must submit serially during the callback and return any traversal
-// or adapter error. Capture cannot detect omitted drawing or errors that occur
-// before Submit and are ignored by the producer. A successful empty traversal
-// produces a valid blank page. No drawing, font parsing or PDF registration occurs.
-// Backend font/paint capabilities, GID bounds and font-program scale agreement
-// are not established by successful capture.
+// Submit batches serially inside paint. Return any traversal or conversion
+// errors, including failures before submission. An empty traversal creates
+// a valid blank page. The target expires when paint returns or panics.
+// Later submissions wrap [ErrInvalidInput]. Panics propagate.
 //
-// Publication requires paint and every submission to succeed. Submission failures
-// are remembered even if paint ignores them. Context cancellation is checked
-// before paint, during submissions and before publication. Failure returns an
-// invalid Page, releases the private accumulation and preserves all reported
-// causes for errors.Is/errors.As. Panics propagate, with the target still expired.
-// These guarantees do not roll back arbitrary producer side effects or establish
-// a whole-page output transaction for later playback.
-//
-// Keep upstream data/services usable under their existing contracts during paint.
-// Success retains only immutable drawing values and their resources. The target
-// expires when paint returns: later Submit calls wrap ErrInvalidInput and cannot
-// alter a published page. The producer must not submit asynchronously.
+// Capture checks cancellation before paint, during submissions and before
+// returning the page. A callback error, observed cancellation or failed
+// submission returns an invalid page and preserves the reported causes,
+// even when paint ignored the submission error. Other callback side effects
+// remain. The destination checks font and paint support during [ReplayPage].
 func CapturePage(ctx context.Context, widthBP, heightBP float64, paint func(Target) error) (Page, error) {
 	if ctx == nil || paint == nil || !finite(widthBP) || !finite(heightBP) || widthBP <= 0 || heightBP <= 0 {
 		return Page{}, invalid("capture page requires context, producer and positive finite dimensions")
@@ -116,6 +101,8 @@ type pageCapture struct {
 
 var _ Target = (*pageCapture)(nil)
 
+// Submit checks every operation before retaining any part of the batch.
+// Constructors have already validated the immutable payloads.
 func (c *pageCapture) Submit(batch Batch) error {
 	if c.closed {
 		return invalid("page capture target has expired")
@@ -126,18 +113,9 @@ func (c *pageCapture) Submit(batch Batch) error {
 	if c.err = c.ctx.Err(); c.err != nil {
 		return c.err
 	}
-	// Constructors enforce payload invariants and expose no mutable storage.
-	// Check every operation kind before retaining any of this batch; do not
-	// reparse resources or impose backend capabilities on these neutral values.
 	for i, op := range batch.ops {
-		switch op.Kind() {
-		case OpFillRect, OpGlyphRun, OpFillEllipse, OpStrokeEllipse:
-		case OpInvalid:
-			c.err = invalid("capture batch operation %d is invalid", i)
-		default:
-			c.err = fmt.Errorf("%w: capture batch operation %d has kind %d", ErrUnsupported, i, op.Kind())
-		}
-		if c.err != nil {
+		if err := op.checkKind(); err != nil {
+			c.err = fmt.Errorf("capture batch operation %d: %w", i, err)
 			return c.err
 		}
 	}

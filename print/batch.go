@@ -2,9 +2,8 @@ package print
 
 import "slices"
 
-// Batch is an immutable ordered operation sequence for one submission. It is a
-// delivery and validation unit, not a page or graphics group. Its zero value is
-// a valid empty batch. Copies may share the private operation sequence.
+// Batch is an immutable sequence of operations for one [Target.Submit]
+// call. Its zero value is a valid empty batch. Copies may share storage.
 type Batch struct {
 	ops []Op
 }
@@ -33,21 +32,18 @@ func (b Batch) Op(i int) (Op, bool) {
 	return b.ops[i], true
 }
 
-// Target consumes batches for a surface supplied by its creator. Calls execute
-// synchronously and serially for each target. An empty batch is a no-op; other
-// operations paint in sequence after earlier successful submissions. Targets may
-// retain batches because operations and their resources are immutable.
+// Target consumes batches synchronously, in submission order. Use each
+// target serially. An empty batch draws nothing. A target may retain batches
+// and their immutable resources. The caller creates and sizes the destination.
 //
-// Implementations must validate the complete batch and prepare required resources
-// before committing output or published resource usage. Validation failure leaves
-// that state unchanged and identifies an offending operation by its batch index
-// when applicable. Unsupported capabilities wrap ErrUnsupported; underlying causes
-// are preserved. Unknown operations must not be silently discarded.
+// Implementations must validate the entire batch and prepare its resources
+// before committing drawing or resource usage. Validation failure leaves
+// that state unchanged. Report the offending operation index when possible,
+// preserve underlying causes and wrap [ErrUnsupported] for unknown operations
+// or unsupported capabilities.
 //
-// Actual emission or I/O failures follow the implementation's documented
-// partial-effect policy; earlier successful batches are not rolled back. This
-// interface does not implement transactions. Page creation, dimensions,
-// finalization, cancellation and serialization belong to the caller/target.
+// Document any partial effects of emission or I/O errors. Earlier successful
+// submissions remain in effect.
 type Target interface {
 	Submit(Batch) error
 }

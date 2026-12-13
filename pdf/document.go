@@ -4,12 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
-	"io"
 	"math"
 
 	"github.com/carlos7ags/folio/content"
-	"github.com/carlos7ags/folio/core"
-	"github.com/carlos7ags/folio/document"
 )
 
 var (
@@ -36,10 +33,11 @@ type Page struct {
 	fonts         map[*fontProgram]bool
 }
 
-// Glyph is one selected GID and its final baseline origin in page coordinates.
-// Font and Color are explicit for every glyph; neither has an implicit default.
-// X/Y use big points, top-left, Y down, including shaping offsets.
-// Color.A must be 255. ID 0 explicitly paints .notdef.
+// Glyph pairs a glyph ID with its final baseline origin on a page.
+// Bind Font with [Document.BindFont] on the destination document.
+// ID zero paints the font's .notdef glyph. X and Y include shaping
+// offsets in big points, measured right and down from the top left.
+// [Page.PaintGlyphs] requires an opaque Color (alpha 255).
 type Glyph struct {
 	Font  Font
 	ID    uint32
@@ -47,11 +45,11 @@ type Glyph struct {
 	Color color.NRGBA
 }
 
-// AddPage appends a page. Dimensions must be finite and within [0.000001, 14400]
-// bp: the serialization precision through the PDF 1.7 default user-space limit.
+// AddPage appends a page with the given dimensions in big points. Width and
+// height must each be between 0.000001 and 14400 inclusive.
 // An invalid request wraps [ErrInvalidInput] without adding a page.
 func (d *Document) AddPage(width, height float64) (*Page, error) {
-	if d == nil || !finite(width) || !finite(height) || width < 1e-6 || height < 1e-6 || width > 14400 || height > 14400 {
+	if d == nil || !validPageExtent(width) || !validPageExtent(height) {
 		return nil, fmt.Errorf("%w: page dimensions", ErrInvalidInput)
 	}
 	p := &Page{owner: d, width: width, height: height, stream: content.NewStream(), fonts: make(map[*fontProgram]bool)}
@@ -59,10 +57,13 @@ func (d *Document) AddPage(width, height float64) (*Page, error) {
 	return p, nil
 }
 
-// PaintGlyphs paints glyphs in the supplied order, retaining none of the slice.
-// It validates the entire call before changing the page or used-glyph sets.
-// Every origin is absolute: nominal PDF font widths never advance the next
-// glyph. Positions may lie outside the page, but must be finite.
+// Use the precision of the content stream and the PDF default user-space limit.
+func validPageExtent(v float64) bool { return v >= 1e-6 && v <= 14400 }
+
+// PaintGlyphs paints glyphs in the supplied order. It validates the entire
+// slice before drawing and releases it on return. Each origin is absolute
+// and independent of the preceding glyph's width. Finite positions outside
+// the page are allowed.
 func (p *Page) PaintGlyphs(glyphs []Glyph) error {
 	if err := p.validateGlyphs(glyphs); err != nil {
 		return err
@@ -71,8 +72,8 @@ func (p *Page) PaintGlyphs(glyphs []Glyph) error {
 	return nil
 }
 
-// validateGlyphs only inspects bindings and geometry. In particular, EncodeGIDs
-// belongs to emission because it mutates Folio's used-glyph tracking.
+// validateGlyphs checks bindings, geometry and paint without encoding glyphs.
+// EncodeGIDs would change Folio's used-glyph tracking before validation ends.
 func (p *Page) validateGlyphs(glyphs []Glyph) error {
 	if p == nil || p.owner == nil {
 		return fmt.Errorf("%w: page", ErrInvalidInput)
@@ -84,7 +85,7 @@ func (p *Page) validateGlyphs(glyphs []Glyph) error {
 		if g.ID > math.MaxUint16 || int(g.ID) >= g.Font.program.face.NumGlyphs() {
 			return fmt.Errorf("%w: glyph %d ID %d outside bound font", ErrInvalidInput, i, g.ID)
 		}
-		if !finite(g.X) || !finite(g.Y) || !finite(p.height-g.Y) {
+		if !p.validGlyphOrigin(g.X, g.Y) {
 			return fmt.Errorf("%w: glyph %d origin", ErrInvalidInput, i)
 		}
 		if g.Color.A != 255 {
@@ -92,6 +93,11 @@ func (p *Page) validateGlyphs(glyphs []Glyph) error {
 		}
 	}
 	return nil
+}
+
+// Check both the supplied coordinates and the Y value written to PDF.
+func (p *Page) validGlyphOrigin(x, y float64) bool {
+	return finite(x) && finite(y) && finite(p.height-y)
 }
 
 // paintGlyphs emits preflighted glyphs in order. The in-memory Folio stream and
@@ -157,87 +163,6 @@ func (p *Page) fillRect(x, y, width, height float64, paint color.NRGBA) {
 	p.stream.Rectangle(x, p.height-y-height, width, height)
 	p.stream.Fill()
 	p.stream.RestoreState()
-}
-
-// WriteTo serializes the current document as PDF 1.7. At least one page is
-// required. Repeated calls and later painting are supported; each call builds
-// a fresh PDF object graph. Font resources include use across all current pages;
-// the backend embeds the original font programs in full.
-//
-// The caller owns the writer. An I/O failure may leave partial output there;
-// the Document remains usable for retry with a fresh destination. No files
-// are opened or closed here. No source text or usable ToUnicode mapping is
-// emitted; the backend-created placeholder CMap is left unreferenced.
-func (d *Document) WriteTo(out io.Writer) (int64, error) {
-	if d == nil || len(d.pages) == 0 || out == nil {
-		return 0, fmt.Errorf("%w: document needs pages and an output writer", ErrInvalidInput)
-	}
-	w := document.NewWriter("1.7")
-	fontRefs := make(map[*fontProgram]*core.PdfIndirectReference)
-	for _, f := range d.fonts {
-		if !f.used {
-			continue
-		}
-		fontRefs[f] = w.AddObject(f.buildObjects(w.AddObject))
-	}
-	pages := core.NewPdfDictionary()
-	pages.Set("Type", core.NewPdfName("Pages"))
-	pages.Set("Count", core.NewPdfInteger(len(d.pages)))
-	pagesRef := w.AddObject(pages)
-	kids := core.NewPdfArray()
-	for _, p := range d.pages {
-		fonts := core.NewPdfDictionary()
-		for _, f := range d.fonts {
-			if p.fonts[f] {
-				fonts.Set(f.name, fontRefs[f])
-			}
-		}
-		resources := core.NewPdfDictionary()
-		resources.Set("Font", fonts)
-		page := core.NewPdfDictionary()
-		page.Set("Type", core.NewPdfName("Page"))
-		page.Set("Parent", pagesRef)
-		page.Set("MediaBox", core.NewPdfArray(core.NewPdfInteger(0), core.NewPdfInteger(0), core.NewPdfReal(p.width), core.NewPdfReal(p.height)))
-		page.Set("Resources", resources)
-		page.Set("Contents", w.AddObject(p.stream.ToPdfStream()))
-		kids.Add(w.AddObject(page))
-	}
-	pages.Set("Kids", kids)
-	catalog := core.NewPdfDictionary()
-	catalog.Set("Type", core.NewPdfName("Catalog"))
-	catalog.Set("Pages", pagesRef)
-	w.SetRoot(w.AddObject(catalog))
-	n, err := w.WriteTo(checkedWriter{out})
-	if err != nil {
-		return n, fmt.Errorf("pdf: serialize: %w", err)
-	}
-	return n, nil
-}
-
-// normalizeDescriptor converts Folio's design-unit descriptor metrics to PDF's
-// 1000-em convention. These values describe the font; they never place glyphs.
-func normalizeDescriptor(desc *core.PdfDictionary, f *fontProgram) {
-	face := f.face
-	scale := 1000 / float64(face.UnitsPerEm())
-	for _, key := range []string{"Ascent", "Descent", "CapHeight"} {
-		if v, ok := desc.Get(key).(*core.PdfNumber); ok {
-			desc.Set(key, core.NewPdfReal(v.FloatValue()*scale))
-		}
-	}
-	b := face.BBox()
-	desc.Set("FontBBox", core.NewPdfArray(core.NewPdfReal(float64(b[0])*scale), core.NewPdfReal(float64(b[1])*scale), core.NewPdfReal(float64(b[2])*scale), core.NewPdfReal(float64(b[3])*scale)))
-}
-
-// checkedWriter turns a silent short write into an error at the serialization
-// boundary so callers cannot mistake truncated output for a complete document.
-type checkedWriter struct{ io.Writer }
-
-func (w checkedWriter) Write(p []byte) (int, error) {
-	n, err := w.Writer.Write(p)
-	if err == nil && n != len(p) {
-		err = io.ErrShortWrite
-	}
-	return n, err
 }
 
 func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }

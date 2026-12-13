@@ -1,11 +1,14 @@
 package pagelayout_test
 
 import (
+	"errors"
 	"image/color"
+	"strings"
 	"testing"
 
 	"github.com/npillmayer/css-box-layout/layout"
 	pgprint "github.com/npillmayer/docrender/adapter/pagelayout"
+	"github.com/npillmayer/docrender/pdf"
 	"github.com/npillmayer/docrender/print"
 	"github.com/npillmayer/pagelayout/content"
 )
@@ -33,4 +36,32 @@ func TestMarkerDrawingUsesRetainedValues(t *testing.T) {
 			t.Fatal(stroke)
 		}
 	}
+}
+
+func TestMarkerRejectionKeepsContextAndPage(t *testing.T) {
+	var doc pdf.Document
+	page := newPage(t, &doc, 120, 90)
+	direct := pgprint.PDFDecorations(page)
+	var target captureTarget
+	neutral := pgprint.Decorations(&target)
+	m := content.PlacedMarker{Marker: content.MarkerInfo{
+		ID: 7, Type: layout.ListMarkerCircle, Ink: layout.Rect{W: 6, H: 6}, Color: black,
+	}}
+	// A missing stroke fails conversion before either target receives a batch.
+	if err := neutral.Marker(m, layout.Rect{}); !errors.Is(err, print.ErrInvalidInput) || target.calls != 0 {
+		t.Fatal("invalid circle submitted", err)
+	}
+	if err := direct.Marker(m, layout.Rect{}); !errors.Is(err, pdf.ErrInvalidInput) {
+		t.Fatal("missing PDF category for invalid circle", err)
+	}
+	m.Marker.Type = layout.ListMarkerNone
+	if err := direct.Marker(m, layout.Rect{}); !errors.Is(err, pdf.ErrUnsupported) || !errors.Is(err, print.ErrUnsupported) {
+		t.Fatal("unknown shape lost its error categories", err)
+	}
+	m.Marker.Type = layout.ListMarkerDisc
+	m.Marker.Color.A = 127
+	if err := direct.Marker(m, layout.Rect{}); !errors.Is(err, pdf.ErrUnsupported) || !strings.Contains(err.Error(), "marker 7") {
+		t.Fatal("PDF rejection lost marker identity", err)
+	}
+	assertRectangles(t, stream(t, parsed(t, &doc), 0), nil)
 }

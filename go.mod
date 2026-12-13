@@ -9,7 +9,7 @@ require (
 	github.com/npillmayer/khipu v0.0.0
 	github.com/npillmayer/pagelayout v0.0.0
 	github.com/npillmayer/typography v0.0.0
-	github.com/npillmayer/uax v0.3.0-alpha1
+	github.com/npillmayer/uax v0.3.0-alpha1.0.20261208153712-7a046efcdcb2
 	golang.org/x/image v0.47.0
 	golang.org/x/text v0.43.0
 )

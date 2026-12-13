@@ -6,6 +6,9 @@ import (
 	"github.com/npillmayer/docrender/print"
 )
 
+// paintEllipse converts top-left bounds to Folio's center and radii.
+// A zero stroke selects a fill. Save and restore isolate the line width
+// and paint from subsequent drawing.
 func (p *Page) paintEllipse(r print.Rect, stroke float64, ink color.NRGBA) {
 	p.stream.SaveState()
 	if stroke == 0 {

@@ -1,15 +1,10 @@
 package pdf
 
 import (
-	"bytes"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"math"
-	"slices"
-	"strings"
 
-	"github.com/carlos7ags/folio/core"
 	foliofont "github.com/carlos7ags/folio/font"
 	"github.com/npillmayer/khipu/contracts"
 	"github.com/npillmayer/khipu/dimen"
@@ -41,99 +36,16 @@ type fontProgram struct {
 	used     bool
 }
 
-// outlineKind selects private preparation state; it does not advertise an
-// output capability. checkFontProfile separately gates public font binding.
-type outlineKind uint8
-
-const (
-	outlineTrueType outlineKind = iota + 1
-	outlineCFF1
-)
-
-// prepareFontProgram owns a copy of data and publishes no document state. It
-// recognizes the future CFF1 profile independently of the current output gate.
-// The returned face, raw bytes and CFF metadata are private and read-only;
-// TrueType glyph usage is the only mutable state created here.
-func prepareFontProgram(data []byte) (*fontProgram, error) {
-	data = slices.Clone(data)
-	kind, cffData, err := inspectFontProfile(data)
-	if err != nil {
-		return nil, err
-	}
-	face, err := foliofont.ParseTTF(data)
-	if err != nil {
-		return nil, fmt.Errorf("%w: Folio font parse: %w", ErrInvalidInput, err)
-	}
-	if face.UnitsPerEm() <= 0 || face.NumGlyphs() <= 0 {
-		return nil, fmt.Errorf("%w: font has invalid em or glyph count", ErrInvalidInput)
-	}
-	p := &fontProgram{kind: kind, face: face}
-	if kind == outlineTrueType {
-		p.trueType = foliofont.NewEmbeddedFont(face)
-	} else {
-		p.cff, err = prepareCFF(cffData, face.NumGlyphs())
-		if err != nil {
-			return nil, err
-		}
-	}
-	return p, nil
-}
-
-// buildObjects contains the v0.11.0 font-object adaptations. Glyph-only
-// EncodeGIDs usage gives every used GID a placeholder rune 0. Folio's subsetter
-// turns these into duplicate cmap segments. Embed the original program instead
-// until glyph-only subsetting has a sound backend API; never invent Unicode.
-func (f *fontProgram) buildObjects(add func(core.PdfObject) *core.PdfIndirectReference) *core.PdfDictionary {
-	raw := f.face.RawData()
-	subsetName := false
-	dict := f.trueType.BuildObjects(func(obj core.PdfObject) *core.PdfIndirectReference {
-		if stream, ok := obj.(*core.PdfStream); ok && stream.Dict.Get("Length1") != nil {
-			// In the accepted TrueType profile this is the FontFile2 stream,
-			// built before the descriptor and CID font by the pinned release.
-			subsetName = !bytes.Equal(stream.Data, raw)
-			stream.Data = raw
-			stream.Dict.Set("Length1", core.NewPdfInteger(len(raw)))
-		}
-		if desc, ok := obj.(*core.PdfDictionary); ok {
-			if kind, ok := desc.Get("Type").(*core.PdfName); ok && kind.Value == "FontDescriptor" {
-				// Folio writes design units here; PDF expects 1000-em units.
-				normalizeDescriptor(desc, f)
-			}
-			if subsetName {
-				removeSubsetTag(desc, "FontName")
-				removeSubsetTag(desc, "BaseFont")
-			}
-		}
-		return add(obj)
-	})
-	if subsetName {
-		removeSubsetTag(dict, "BaseFont")
-	}
-	// Do not advertise U+0000 placeholders as semantic mappings. BuildObjects
-	// has already registered the CMap object; it remains unreferenced.
-	dict.Remove("ToUnicode")
-	return dict
-}
-
-func removeSubsetTag(dict *core.PdfDictionary, key string) {
-	if name, ok := dict.Get(key).(*core.PdfName); ok {
-		prefix, rest, found := strings.Cut(name.Value, "+")
-		if found && len(prefix) == 6 {
-			dict.Set(key, core.NewPdfName(rest))
-		}
-	}
-}
-
-// BindFont pairs an upstream sized instance with a private Folio model of the
-// same retained binary. The face must implement typography/font.ResourceFace.
-// No source path is reopened and no font is rediscovered or substituted.
+// BindFont binds a sized instance to this document for [Page.PaintGlyphs].
+// Its face must implement [fontmeta.ResourceFace] and supply the exact
+// static TrueType program used to select the glyph IDs. The captured scale
+// must agree with the program's units per em and the instance's size.
 //
-// Programs with identical bytes share document-local embedding state, including
-// across sizes and provenance records. The size remains part of each binding.
-// BindFont reads the instance's already-bound scale, but never calls Face.Scale
-// or Face.Metrics. Painting and writing need no upstream font services afterward.
-// The program must satisfy the package's static TrueType profile and agree with
-// the instance's size/scale. Failure publishes no binding or resource name.
+// BindFont uses the existing scale and retained bytes. It does not reopen
+// files, rebind the face or query metrics. After success, painting and
+// writing no longer need the upstream font services. Sizes and pages share
+// one embedded program per distinct binary. Failure leaves the document
+// unchanged.
 func (d *Document) BindFont(instance contracts.FontInstance) (Font, error) {
 	if d == nil || !instance.Valid() {
 		return Font{}, fmt.Errorf("%w: document or font instance", ErrInvalidInput)
@@ -182,30 +94,9 @@ func (b *fontBindings) bindResource(resource fontresource.Resource, sha256 strin
 	if !finite(em) || em <= 0 || !finite(unitsToBP) || unitsToBP <= 0 {
 		return Font{}, fmt.Errorf("%w: retained font size or scale", ErrInvalidInput)
 	}
-	var program *fontProgram
-	for _, candidate := range b.programs {
-		if candidate.sha256 == sha256 {
-			program = candidate
-			break
-		}
-	}
-	newProgram := program == nil
-	if newProgram {
-		r := resource.Open()
-		data, err := io.ReadAll(r)
-		r.Close()
-		if err != nil {
-			return Font{}, fmt.Errorf("pdf: read retained font: %w", err)
-		}
-		if err := checkFontProfile(data); err != nil {
-			return Font{}, err
-		}
-		program, err = prepareFontProgram(data)
-		if err != nil {
-			return Font{}, err
-		}
-		program.sha256 = sha256
-		program.name = fmt.Sprintf("F%d", len(b.programs)+1)
+	program, err := b.program(resource, sha256)
+	if err != nil {
+		return Font{}, err
 	}
 	// The retained conversion must agree with the exact program's UPEM and
 	// physical em size. This guards against a mismatched resource association.
@@ -213,71 +104,30 @@ func (b *fontBindings) bindResource(resource fontresource.Resource, sha256 strin
 	if !finite(scaledEm) || math.Abs(scaledEm-em) > em*1e-9 {
 		return Font{}, fmt.Errorf("%w: retained scale disagrees with font program", ErrInvalidInput)
 	}
-	if newProgram {
-		b.programs = append(b.programs, program)
-	}
 	return Font{owner: b.owner, program: program, size: em}, nil
 }
 
-// checkFontProfile is the output gate, deliberately narrower than private font
-// preparation. No CFF font may reach the TrueType encoder/object builder.
-func checkFontProfile(data []byte) error {
-	if len(data) >= 12 && string(data[:4]) == "OTTO" {
-		return fmt.Errorf("%w: CFF PDF output is not implemented", ErrUnsupported)
-	}
-	_, _, err := inspectFontProfile(data)
-	return err
-}
-
-// inspectFontProfile checks the directory and classifies one static monochrome
-// SFNT face. The CFF table view borrows data; prepareCFF takes its own copy.
-// Outline metadata and ordinary SFNT metrics are validated separately.
-func inspectFontProfile(data []byte) (outlineKind, []byte, error) {
-	if len(data) < 12 {
-		return 0, nil, fmt.Errorf("%w: truncated font header", ErrInvalidInput)
-	}
-	signature := binary.BigEndian.Uint32(data)
-	otto := string(data[:4]) == "OTTO"
-	if signature != 0x00010000 && string(data[:4]) != "true" && !otto {
-		return 0, nil, fmt.Errorf("%w: expected a single SFNT face", ErrUnsupported)
-	}
-	n := int(binary.BigEndian.Uint16(data[4:6]))
-	if len(data) < 12+16*n {
-		return 0, nil, fmt.Errorf("%w: truncated font directory", ErrInvalidInput)
-	}
-	var glyf, loca bool
-	var cff []byte
-	seen := make(map[string]bool, n)
-	for i := 0; i < n; i++ {
-		entry := data[12+16*i : 12+16*(i+1)]
-		tag := string(entry[:4])
-		if seen[tag] {
-			return 0, nil, fmt.Errorf("%w: duplicate font table %q", ErrInvalidInput, tag)
-		}
-		seen[tag] = true
-		offset, length := binary.BigEndian.Uint32(entry[8:]), binary.BigEndian.Uint32(entry[12:])
-		if uint64(offset)+uint64(length) > uint64(len(data)) {
-			return 0, nil, fmt.Errorf("%w: font table outside snapshot", ErrInvalidInput)
-		}
-		switch tag {
-		case "glyf":
-			glyf = true
-		case "loca":
-			loca = true
-		case "CFF ":
-			cff = data[int(offset) : int(offset)+int(length)]
-		case "fvar", "CFF2", "COLR", "CPAL", "SVG ", "CBDT", "CBLC", "sbix", "EBDT", "EBLC":
-			return 0, nil, fmt.Errorf("%w: font table %q outside static outline profile", ErrUnsupported, tag)
+// program stages a private program on first use. Equal bytes can have
+// different provenance and sizes, so only the digest identifies a program.
+// Callers discard the entire staging area if any later check fails.
+func (b *fontBindings) program(resource fontresource.Resource, sha256 string) (*fontProgram, error) {
+	for _, candidate := range b.programs {
+		if candidate.sha256 == sha256 {
+			return candidate, nil
 		}
 	}
-	if otto && seen["CFF "] && !glyf && !loca {
-		return outlineCFF1, cff, nil
+	r := resource.Open()
+	defer r.Close()
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("pdf: read retained font: %w", err)
 	}
-	if otto || seen["CFF "] {
-		return 0, nil, fmt.Errorf("%w: inconsistent SFNT outline tables", ErrInvalidInput)
+	program, err := prepareOutputFont(data)
+	if err != nil {
+		return nil, err
 	}
-	if !glyf || !loca {
-		return 0, nil, fmt.Errorf("%w: font has no TrueType outlines", ErrUnsupported)
-	}
-	return outlineTrueType, nil, nil
+	program.sha256 = sha256
+	program.name = fmt.Sprintf("F%d", len(b.programs)+1)
+	b.programs = append(b.programs, program)
+	return program, nil
 }

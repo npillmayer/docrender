@@ -1,0 +1,20 @@
+digraph SpanSearch {
+    graph [bgcolor="white", rankdir=TB, pad=0.2, nodesep=0.37, ranksep=0.42,
+           fontname="Helvetica", fontsize=13, fontcolor="#12344c"];
+    node [shape=box, style="rounded,filled", fillcolor="#eff5f9", color="#6a8698",
+          fontname="Helvetica", fontsize=12, fontcolor="#12344c", margin="0.16,0.10"];
+    edge [color="#496577", arrowsize=0.7, fontname="Helvetica", fontsize=10, fontcolor="#324f62"];
+    start [label="Enter span\nmain paragraph owns a note"];
+    a [label="A · main finished\nnote pending · loss 1"];
+    b [label="B · main continues\nnote placed · loss 2"];
+    aa [label="No progress\nA has no notes frame", fillcolor="#f5f5f5", color="#999999"];
+    ab [label="A → B · complete\ntotal loss 5", fillcolor="#fff3db", color="#ae7827"];
+    ba [label="B → A · complete\ntotal loss 3", fillcolor="#e2f4ef", color="#318271"];
+    bb [label="B → B · complete\ntotal loss 4", fillcolor="#fff3db", color="#ae7827"];
+    start -> a [label="A  +1"];
+    start -> b [label="B  +2"];
+    a -> aa [label="A",style=dashed];
+    a -> ab [label="B  +4"];
+    b -> ba [label="A  +1",penwidth=1.6,color="#318271"];
+    b -> bb [label="B  +2"];
+}

@@ -378,21 +378,21 @@ func TestInvalidInputsAndFontProfile(t *testing.T) {
 	if err := p.FillRect(0, 0, 20, 20, color.NRGBA{}); !errors.Is(err, ErrUnsupported) {
 		t.Fatal(err)
 	}
-	if err := checkFontProfile([]byte("truncated")); !errors.Is(err, ErrInvalidInput) {
+	if _, err := prepareOutputFont([]byte("truncated")); !errors.Is(err, ErrInvalidInput) {
 		t.Fatal(err)
 	}
 	for _, signature := range []string{"OTTO", "ttcf", "wOFF", "wOF2"} {
-		if err := checkFontProfile([]byte(signature + strings.Repeat("\x00", 8))); !errors.Is(err, ErrUnsupported) {
+		if _, err := prepareOutputFont([]byte(signature + strings.Repeat("\x00", 8))); !errors.Is(err, ErrUnsupported) {
 			t.Fatal(err)
 		}
 	}
 	_, data := fixture(t)
-	if err := checkFontProfile(data); err != nil {
+	if _, err := prepareOutputFont(data); err != nil {
 		t.Fatal(err)
 	}
 	// Insert an unsupported variation table tag into an otherwise valid directory.
 	copy(data[12:16], "fvar")
-	if err := checkFontProfile(data); !errors.Is(err, ErrUnsupported) {
+	if _, err := prepareOutputFont(data); !errors.Is(err, ErrUnsupported) {
 		t.Fatal(err)
 	}
 }

@@ -83,3 +83,18 @@ func ExampleOp_WithColor() {
 	// replacement is red: true
 	// glyph 4 at (12, 24) bp, em 12 bp
 }
+
+// A one-point stroke extends half a point on each side of the centerline.
+func ExampleNewStrokeEllipse() {
+	ink := color.NRGBA{B: 120, A: 255}
+	op, err := print.NewStrokeEllipse(print.Rect{X: 10, Y: 20, W: 6, H: 6}, 1, ink, print.RoleMarker)
+	if err != nil {
+		panic(err)
+	}
+	bounds, width, _ := op.Ellipse()
+	fmt.Println("outer diameter:", bounds.W+width)
+	fmt.Println("list marker:", op.Role() == print.RoleMarker)
+	// Output:
+	// outer diameter: 7
+	// list marker: true
+}

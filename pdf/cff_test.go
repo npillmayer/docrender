@@ -276,7 +276,7 @@ func TestCFFOutputRemainsGated(t *testing.T) {
 	if _, err := prepareFontProgram(data); err != nil {
 		t.Fatal("fixture must pass preparation", err)
 	}
-	if err := checkFontProfile(data); !errors.Is(err, ErrUnsupported) {
+	if _, err := prepareOutputFont(data); !errors.Is(err, ErrUnsupported) {
 		t.Fatal("CFF output gate was opened", err)
 	}
 	var d Document

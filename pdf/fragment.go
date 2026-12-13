@@ -6,25 +6,22 @@ import (
 	"github.com/npillmayer/typography/render"
 )
 
-// PaintFragmentGlyphs paints a half-open range of a retained result's glyph
-// table, in its existing order. To paint all glyphs, pass
-// render.IndexRange{End: result.GlyphCount()}. x and y translate fragment-local
-// origins into page-local big points, Y down. No baseline or frame offset is
-// added implicitly; finite positions outside the page are allowed.
+// PaintFragmentGlyphs paints a half-open range of the result's glyph table
+// in order. Pass render.IndexRange{End: result.GlyphCount()} for all glyphs.
+// The translation (x, y) locates the fragment origin in page-local big
+// points. Glyph positions already include their baselines and offsets.
 //
-// The caller chooses submissions and their order. Atomic anchors, child boxes
-// and line allocation are not drawn. A bridge can submit ranges separated at
-// AtomicAnchor.BeforeGlyph without assigning CSS paint policy to this adapter.
+// For a fragment with child boxes, submit the ranges on either side of
+// each atomic anchor and paint the child between calls. A page walker can
+// supply these ranges and translations directly.
 //
-// Fully transparent glyphs are no-ops; partial alpha is unsupported. Only visible
-// selected glyphs require PDF font resources. Fonts use the captured UnitsToBP
-// and existing sized instance; no shaping, ordering, metrics, scale rebinding or
-// outline extraction occurs. Source text and semantic mappings are not needed.
+// Fully transparent glyphs are skipped. Partial alpha wraps [ErrUnsupported].
+// Only visible glyphs need fonts. Each uses its captured scale and sized
+// instance. Keep the result and fonts stable for the duration of the call.
 //
-// The result is borrowed for the call and never retained. Binding, range, paint
-// or glyph validation failure changes neither the page nor document font state.
-// A valid empty range draws nothing; the page, nonnil result, translation and
-// range are still validated. Use the Document serially.
+// A valid empty range draws nothing. The page, nonnil result, translation
+// and range must still be valid. A failed call leaves both the page and the
+// document's font bindings unchanged.
 func (p *Page) PaintFragmentGlyphs(result *render.FragmentResult, glyphRange render.IndexRange, x, y float64) error {
 	if p == nil || p.owner == nil || result == nil || !finite(x) || !finite(y) {
 		return fmt.Errorf("%w: fragment result, page or origin", ErrInvalidInput)
@@ -44,7 +41,7 @@ func (p *Page) PaintFragmentGlyphs(result *render.FragmentResult, glyphRange ren
 			return fmt.Errorf("%w: fragment glyph %d requires opaque RGB or transparent paint", ErrUnsupported, i)
 		}
 		gx, gy := x+g.X, y+g.Y
-		if !finite(gx) || !finite(gy) || !finite(p.height-gy) {
+		if !p.validGlyphOrigin(gx, gy) {
 			return fmt.Errorf("%w: fragment glyph %d translated origin", ErrInvalidInput, i)
 		}
 		font, exists := fonts[g.Font]

@@ -1,0 +1,34 @@
+digraph LayoutToOutput {
+    graph [bgcolor="white", rankdir=TB, pad=0.2, nodesep=0.37, ranksep=0.42,
+           fontname="Helvetica", fontsize=13, fontcolor="#12344c"];
+    node [shape=box, style="rounded,filled", fillcolor="#eff5f9", color="#6a8698",
+          fontname="Helvetica", fontsize=12, fontcolor="#12344c", margin="0.16,0.10"];
+    edge [color="#496577", arrowsize=0.7, fontname="Helvetica", fontsize=10, fontcolor="#324f62"];
+    template [label="Template HTML + CSS\ntemplate.Load"];
+    source [label="Source HTML + CSS\ncontent.Load"];
+    services [label="Fonts and shapers\npreparation/typography.New"];
+    catalog [label="Catalog\nframe chains and constraints"];
+    plan [label="pagelayout.Plan\nownership and span boundaries"];
+    prepare [label="content.Prepare\nsnapshot and session"];
+    paginate [label="NewPagination → Paginate\nfit frames and select complete spans", fillcolor="#e2f4ef", color="#318271"];
+    deliver [label="Sequence.Shipout\nfrozen pages in order", fillcolor="#e2f4ef", color="#318271"];
+    walk [label="paint/typography.WalkPage\ndecorations and glyph ranges"];
+    direct [label="Direct PDF callbacks"];
+    print [label="print.CapturePage\noptional Rewrite → ReplayPage"];
+    output [label="pdf.Document.WriteTo", fillcolor="#fff3db", color="#ae7827"];
+    {rank=same;template;source;services}
+    {rank=same;catalog;plan;prepare}
+    template -> catalog;
+    source -> plan;
+    source -> prepare;
+    services -> prepare;
+    catalog -> paginate;
+    plan -> paginate;
+    prepare -> paginate [label="with fitting adapter"];
+    paginate -> deliver [label="selected sequences"];
+    deliver -> walk [label="one page per call"];
+    walk -> direct;
+    walk -> print;
+    direct -> output;
+    print -> output;
+}

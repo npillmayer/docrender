@@ -1,6 +1,7 @@
 package print_test
 
 import (
+	"errors"
 	"image/color"
 	"math"
 	"reflect"
@@ -18,28 +19,31 @@ func (s *ellipseSink) Submit(b print.Batch) error {
 	}
 	return nil
 }
+
 func TestEllipseCaptureRewriteReplay(t *testing.T) {
 	red := color.NRGBA{R: 255, A: 255}
-	a, err := print.NewFillEllipse(print.Rect{X: -2, Y: 5, W: 7, H: 9}, red, print.RoleMarker)
+	fill, err := print.NewFillEllipse(print.Rect{X: -2, Y: 5, W: 7, H: 9}, red, print.RoleMarker)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := print.NewStrokeEllipse(print.Rect{X: 1, Y: 2, W: 5.8, H: 5.8}, 1.2, red, print.RoleMarker)
+	stroke, err := print.NewStrokeEllipse(print.Rect{X: 1, Y: 2, W: 5.8, H: 5.8}, 1.2, red, print.RoleMarker)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []print.Op{a, b}
-	page, err := print.CapturePage(t.Context(), 200, 300, func(target print.Target) error { return target.Submit(pageBatch(t, want...)) })
+	want := []print.Op{fill, stroke}
+	page, err := print.CapturePage(t.Context(), 200, 300, func(target print.Target) error {
+		return target.Submit(pageBatch(t, want...))
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	blue := color.NRGBA{B: 255, A: 255}
 	rewritten, err := print.Rewrite(t.Context(), page, func(op print.Op, emit print.Emit) error {
-		v, e := op.WithColor(blue)
-		if e != nil {
-			return e
+		recolored, err := op.WithColor(blue)
+		if err != nil {
+			return err
 		}
-		return emit(v)
+		return emit(recolored)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -58,12 +62,24 @@ func TestEllipseCaptureRewriteReplay(t *testing.T) {
 			t.Fatal(op)
 		}
 	}
+}
+
+func TestEllipseRejectsInvalidGeometry(t *testing.T) {
+	ink := color.NRGBA{A: 255}
 	for _, width := range []float64{-1, 0, 6, math.Inf(1), math.NaN()} {
-		if _, err := print.NewStrokeEllipse(print.Rect{W: 5, H: 5}, width, red, print.RoleMarker); err == nil {
-			t.Fatal("bad stroke", width)
+		_, err := print.NewStrokeEllipse(print.Rect{W: 5, H: 5}, width, ink, print.RoleMarker)
+		if !errors.Is(err, print.ErrInvalidInput) {
+			t.Errorf("width %g: got %v, want invalid input", width, err)
 		}
 	}
-	if _, err := print.NewFillEllipse(print.Rect{X: math.MaxFloat64, W: math.MaxFloat64}, red, print.RoleMarker); err == nil {
-		t.Fatal("overflow accepted")
+	overflow := print.Rect{X: math.MaxFloat64, W: math.MaxFloat64}
+	if _, err := print.NewFillEllipse(overflow, ink, print.RoleMarker); !errors.Is(err, print.ErrInvalidInput) {
+		t.Errorf("overflowing fill: %v", err)
+	}
+
+	// The centerline fits. Only the expanded outer bounds overflow.
+	large := print.Rect{W: math.MaxFloat64, H: math.MaxFloat64}
+	if _, err := print.NewStrokeEllipse(large, large.W/2, ink, print.RoleMarker); !errors.Is(err, print.ErrInvalidInput) {
+		t.Errorf("overflowing stroke: %v", err)
 	}
 }

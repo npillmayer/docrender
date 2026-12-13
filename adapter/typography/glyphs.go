@@ -1,33 +1,7 @@
-// Package typography converts retained typography glyph ranges into neutral
-// print batches. Import it as typrint to distinguish it from the typography
-// module and pagelayout's typography paint bridge.
-//
-// Use this adapter for a neutral Target or the print extension workflow: capture
-// a page, inspect or rewrite its operations, then replay to an output target.
-// Normal PDF clients can instead call pdf.Page.PaintFragmentGlyphs directly;
-// selected-page clients pair it with adapter/pagelayout.PDFDecorations. Neither
-// direct path requires captured print pages or transformation callbacks.
-//
-// Pass [FragmentGlyphs] as the glyph callback to
-// github.com/npillmayer/pagelayout/paint/typography.WalkPage, or call it directly
-// with an existing render.FragmentResult. Each call submits exactly one complete
-// batch, preserving selected glyph order, colors and final placement. Conversion
-// performs no shaping, ordering, metric queries, size binding or outline extraction.
-//
-// The callback adds its translation in big points once. Baselines, frame origins
-// and atomic placement are already accounted for by its caller. It consumes only
-// the supplied range; atomic interiors and decoration remain the caller's work.
-//
-// Font resource identity is checked while capturing each selected font binding.
-// Keep borrowed faces and result wrappers stable during the call. A submitted
-// batch retains copied glyph records and immutable resource snapshots, not the
-// result or font services. The callback itself retains only its target. No PDF,
-// pagelayout or concrete font backend is selected by this package.
 package typography
 
 import (
 	"fmt"
-	"image/color"
 	"math"
 	"reflect"
 
@@ -36,29 +10,22 @@ import (
 	"github.com/npillmayer/typography/render"
 )
 
-// FragmentGlyphs binds target to a glyph callback matching pagelayout's typography
-// paint bridge. Binding has no effects. A nil target, including a typed nil, is
-// rejected when the callback is invoked, before conversion or submission.
+// FragmentGlyphs returns a callback that submits a half-open glyph range
+// from a [render.FragmentResult] as one [print.Batch]. The translation and
+// glyph origins use big points, top-left, Y down. The callback adds xBP and
+// yBP once. Pass the walker's translation unchanged.
 //
-// Each call validates a nonnil result, a half-open result-local glyph range and
-// finite xBP/yBP, then constructs the entire batch before calling Submit once.
-// Translations and glyph origins use big points, top-left, Y down. They are added
-// once, with no extra baseline, scale or atomic offset. Runs split at changes in
-// the result-local font index or color; nonadjacent matching glyphs are never
-// regrouped. Each callback remains a separate submission.
+// Runs split whenever the result-local font index or color changes. Even
+// transparent glyphs retain their fonts for recoloring. Each selected face
+// must implement [fontmeta.ResourceFace] with the exact resource used for
+// shaping. The callback uses the captured scale. The target decides which
+// programs and colors it supports.
 //
-// Transparent and partial-alpha glyphs are retained, with their font resources,
-// for inspection or recoloring. Their target support is not decided here. Every
-// selected font must expose a valid font.ResourceFace association. Only fonts
-// used by the selected range are inspected; captured UnitsToBP is used without
-// calling a scale service. No font format or glyph-program bounds are imposed.
-//
-// A valid empty range submits an empty batch without consulting font services.
-// A nonnil zero result is usable for that empty case. Invalid inputs or capture
-// failures wrap print.ErrInvalidInput with range/glyph/font context and never
-// call the target. Target errors preserve their causes and are not retried.
-// The target owns submission validation and any output-failure policy; earlier
-// submissions are not rolled back. Use the callback and its target serially.
+// Use the callback serially. A valid empty range submits an empty batch.
+// A nil target (including a typed nil), nil result, invalid range, nonfinite
+// translation or font capture failure wraps [print.ErrInvalidInput] without
+// calling the target. Submission errors retain their causes and are never
+// retried.
 func FragmentGlyphs(target print.Target) func(*render.FragmentResult, render.IndexRange, float64, float64) error {
 	return func(result *render.FragmentResult, span render.IndexRange, xBP, yBP float64) error {
 		if nilTarget(target) {
@@ -89,50 +56,50 @@ func fragmentBatch(result *render.FragmentResult, span render.IndexRange, x, y f
 	fonts := make(map[int]print.FontRef)
 	var ops []print.Op
 	var glyphs []print.Glyph
-	var fontIndex int
-	var ink color.NRGBA
-	flush := func() error {
-		if len(glyphs) == 0 {
-			return nil
+	for start := span.Start; start < span.End; {
+		first, _ := snapshot.Glyph(start)
+		// NewGlyphRun copies the records, so reuse this buffer for the next run.
+		glyphs = glyphs[:0]
+		for i := start; i < span.End; i++ {
+			g, _ := snapshot.Glyph(i)
+			if g.Font != first.Font || g.Color != first.Color {
+				break
+			}
+			gx, gy := x+g.X, y+g.Y
+			if !finite(gx) || !finite(gy) {
+				return print.Batch{}, fmt.Errorf("%w: glyph %d translated origin", print.ErrInvalidInput, i)
+			}
+			glyphs = append(glyphs, print.Glyph{ID: g.GlyphID, X: gx, Y: gy})
 		}
-		op, err := print.NewGlyphRun(fonts[fontIndex], glyphs, ink)
+		font, err := fragmentFont(&snapshot, fonts, first.Font)
 		if err != nil {
-			return err
+			return print.Batch{}, fmt.Errorf("glyph %d font %d: %w", start, first.Font, err)
+		}
+		op, err := print.NewGlyphRun(font, glyphs, first.Color)
+		if err != nil {
+			return print.Batch{}, err
 		}
 		ops = append(ops, op)
-		// NewGlyphRun copies the records; reuse only this private scratch buffer.
-		glyphs = glyphs[:0]
-		return nil
-	}
-	for i := span.Start; i < span.End; i++ {
-		g, _ := snapshot.Glyph(i)
-		gx, gy := x+g.X, y+g.Y
-		if !finite(gx) || !finite(gy) {
-			return print.Batch{}, fmt.Errorf("%w: glyph %d translated origin", print.ErrInvalidInput, i)
-		}
-		if len(glyphs) > 0 && (g.Font != fontIndex || g.Color != ink) {
-			if err := flush(); err != nil {
-				return print.Batch{}, err
-			}
-		}
-		if _, found := fonts[g.Font]; !found {
-			retained, ok := snapshot.Font(g.Font)
-			if !ok {
-				return print.Batch{}, fmt.Errorf("%w: glyph %d font index %d", print.ErrInvalidInput, i, g.Font)
-			}
-			captured, err := captureFont(retained)
-			if err != nil {
-				return print.Batch{}, fmt.Errorf("glyph %d font %d: %w", i, g.Font, err)
-			}
-			fonts[g.Font] = captured
-		}
-		fontIndex, ink = g.Font, g.Color
-		glyphs = append(glyphs, print.Glyph{ID: g.GlyphID, X: gx, Y: gy})
-	}
-	if err := flush(); err != nil {
-		return print.Batch{}, err
+		start += len(glyphs)
 	}
 	return print.NewBatch(ops...)
+}
+
+// Nonadjacent runs can share a font reference without merging their drawing.
+func fragmentFont(result *render.FragmentResult, fonts map[int]print.FontRef, index int) (print.FontRef, error) {
+	if font, ok := fonts[index]; ok {
+		return font, nil
+	}
+	retained, ok := result.Font(index)
+	if !ok {
+		return print.FontRef{}, fmt.Errorf("%w: font index outside result", print.ErrInvalidInput)
+	}
+	font, err := captureFont(retained)
+	if err != nil {
+		return print.FontRef{}, err
+	}
+	fonts[index] = font
+	return font, nil
 }
 
 func captureFont(retained render.RetainedFont) (print.FontRef, error) {
