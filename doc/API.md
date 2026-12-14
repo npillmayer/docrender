@@ -18,7 +18,7 @@ Three objects have distinct lifetimes and responsibilities.
 
 Layout, font selection, shaping, line breaking, pagination and CSS paint order
 are settled before a print transform runs. The separate
-[`pagelayout/extension`](../../pagelayout/extension/doc.go) API measures,
+[`tyse-api/compose`](../../tyse-api/compose/doc.go) API measures,
 fits and composes material **before** painting. A change that needs a new
 line break, another page template or a different paragraph width belongs there
 or in the paginator. Print consumers need neither source boxes nor live layout
