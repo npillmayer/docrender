@@ -30,7 +30,7 @@ where each selected page is captured and replayed.
 | The path from two HTML files to a sequence of pages | [Pagination walkthrough and flow diagram](PAGELAYOUT.md) |
 | Template constraints, CSS, whitespace, fonts and paragraph preparation | [Layout inputs](INPUTS.md) |
 | Which note goes on which page, or why pagination stopped | [Ownership and spans](PAGELAYOUT.md#what-moves-through-the-document) and [search outcomes](PAGELAYOUT.md#diagnosing-an-incomplete-document) |
-| Custom regions, labels, tables or boxes outside page search | [Composing and filling boxes](BOXES.md) |
+| A custom box in HTML or a separate region | [Choosing the input](BOXES.md#choose-the-input) and [drawing callbacks](PAINT.md#drawing-callbacks) |
 | Missing borders, duplicate inline objects or misplaced text | [Paint order and coordinates](PAINT.md) |
 | RTL marks, ligatures, hyphens or text color | [Positioned glyphs](GLYPHS.md) |
 | Inspecting, changing or replaying drawing after layout | [Print extension API](API.md) and [package dependencies](API.md#current-package-dependencies) |

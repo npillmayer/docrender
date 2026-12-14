@@ -22,6 +22,7 @@ includes consumed inline-block interiors and excludes those in the remainder.
 | Which children were consumed? | `Children()` returns structural order. Containers expose blocks and paragraph groups. Groups expose immediate selected atomic roots through inline wrappers. Text runs are in the paragraph output. |
 | Which paragraph should play? | `Paragraph()` returns a [FitParagraph](../../pagelayout/content/fit.go). Its `FragmentID` identifies this occurrence, including when a group continues elsewhere. `From` and `To` describe the selected interval. |
 | Which edges survived the break? | `Container()` returns a `FitContainer` with the effective `Edges`, paint, geometry and `First` / `Last` flags. |
+| What is inside a custom block? | `Interior()` returns the finished box selected for this wrapper. Its placements are separate from `Children()`. |
 | Is the selection empty? | An invalid root means no selected material. A valid root can have zero height or no glyphs and still carry decoration, a marker or an atomic child. |
 
 `Selected(box)` looks up the box within one selection. Looking up the same
@@ -39,9 +40,12 @@ fragment wrapper. Keep borrowed rendering resources usable.
    background before borders. Stop at each paragraph. Only after the last
    root has been decorated, walk the roots again for content.
 4. On the content pass, draw an outside marker on entry to its item and an
-   inside marker on entry to its paragraph group. Visit paragraph occurrences
-   in structural order. During horizontal playback enter each inline-block at
-   its anchor, run both passes inside it, then resume the parent.
+   inside marker on entry to its paragraph group. Visit paragraphs and
+   [fixed custom interiors](../../pagelayout/doc/API.md#fixed-boxes-in-document-flow)
+   in structural order. The walker enters each finished box at the wrapper's
+   content origin. Its wrapper already received a decoration in step 3.
+   During horizontal playback enter each inline-block at its anchor, run
+   both passes inside it, then resume the parent.
 
 For two ordinary siblings that overlap, both backgrounds precede the first
 sibling's text. A recursive routine that draws an entire sibling before starting
@@ -127,7 +131,13 @@ output remains with the target.
 ## Drawing callbacks
 
 Provide `Page`, `Frame`, `Box` and a paragraph consumer for `WalkPage`.
-Provide `Marker` whenever markers occur. Use explicit no-ops to omit drawing.
+Provide `Marker` and `Image` whenever those resources occur, including in
+custom interiors. Both `Decorations` and `PDFDecorations` leave `Image`
+unset. Bind it before walking a page with supplied images. The callback
+interprets the payload and draws at the page-local CSS-pixel rectangle.
+The [bookshop example](../../tyse-api/internal/integration/paint_custom_document_test.go)
+turns each supplied sales value into a bar in SVG. A PDF consumer must
+supply its own drawing for these values. Use explicit no-ops to omit drawing.
 The [docrender adapter](../adapter/pagelayout/decorations.go) takes the page
 size, frame border box and supplied page-local box rectangle respectively.
 It converts CSS pixels to big points once. [Border strips](../adapter/pagelayout/neutral.go)
@@ -141,8 +151,7 @@ with a CSS-pixel origin. It visits manual children in declaration order,
 including overlaps. `Occurrence` distinguishes repeated placements. Each native
 fragment runs both passes, spacers are silent and an image receives its
 translated allocation. Supply `Box` and the paragraph consumer, plus `Marker`
-and `Image` as needed. The docrender adapters leave `Image` unset. Page and
-frame callbacks are unused.
+and `Image` as needed. Page and frame callbacks are unused.
 
 Exercise the order and attachment rules in
 [walker tests](../../pagelayout/paint/paint_test.go) and

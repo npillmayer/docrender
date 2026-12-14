@@ -22,7 +22,10 @@ are settled before a print transform runs. The separate
 fits and composes material **before** painting. A change that needs a new
 line break, another page template or a different paragraph width belongs there
 or in the paginator. Print consumers need neither source boxes nor live layout
-services.
+services. To reserve space for a chart between paragraphs, [bind a fixed
+box](../../pagelayout/content/README.md#insert-a-fixed-box-between-paragraphs)
+during document loading. Its [drawing callbacks](PAINT.md#drawing-callbacks)
+run at the selected position before any print transform.
 
 `Target` is the output extension point. `Transform` is the operation editing
 extension point. Both use the same drawing values. A producer can send batches

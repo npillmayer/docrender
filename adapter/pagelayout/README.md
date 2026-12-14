@@ -65,8 +65,11 @@ func SubmitPage(ctx context.Context, page *pagelayout.Page,
 ```
 
 Both examples cover pages with backgrounds, borders, text and geometric
-list markers. If your content has image attachments, set the returned
-decorations' `Image` callback before calling `WalkPage`.
+list markers, including those in [custom boxes](../../../pagelayout/doc/API.md#fixed-boxes-in-document-flow).
+If a box contains supplied images, set the returned decorations' `Image`
+callback before calling `WalkPage`. The walker checks for this callback
+before drawing the page. Use the supplied rectangle directly in CSS pixels
+and convert once for the destination. See [drawing callbacks](../../doc/PAINT.md#drawing-callbacks).
 
 - Use square solid borders. Give all positive-width sides one color or
   make them all transparent. For PDF, use opaque or fully transparent paint.

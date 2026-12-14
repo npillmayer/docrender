@@ -13,7 +13,8 @@ page selection use the [print API](API.md).
 | A block from a prepared document | [NewLayoutService and NewContent](../../tyse-api/compose/README.md#host-setup) | The service borrows the matching snapshot, session and fitting backend. The host closes the session separately. |
 | A literal label or caption | [NewTextService and PrepareText](../../tyse-api/compose/README.md#prepare-supplied-text) | The text service owns the sessions it creates. Resolve any page number before supplying text, a style and a named origin. |
 | A mixed-style paragraph | [PrepareGroup](../../tyse-api/compose/README.md#prepare-an-existing-paragraph) | The text service admits one complete eligible `content.GroupInput`. [GroupFromStyledText](../../pagelayout/preparation/typography/styled_text.go) can supply it without a document. |
-| A finished assembly, custom container or table | [Custom block flow](../../tyse-api/compose/README.md#custom-block-flow) | The caller supplies the receiver and binds any callbacks on an execution. |
+| A fixed assembly between HTML paragraphs | [`content.LoadOptions.ResolveBox`](../../pagelayout/content/README.md#insert-a-fixed-box-between-paragraphs) | The application binds the box to an empty main-flow block. The paginator places it and `WalkPage` visits its contents. |
+| An assembly, container or table in a separate region | [Custom block flow](../../tyse-api/compose/README.md#custom-block-flow) | The caller supplies the receiver and binds any callbacks on an execution. |
 
 A [compose.Content](../../tyse-api/compose/content.go) holds available
 material, including any exact remainder. A `content.Box` identifies source
@@ -71,7 +72,7 @@ Disjoint exact pieces can be combined. Inspect `*content.CoverageError`
 when `errors.Is(err, content.ErrOverlappingContent)` is true. Use
 [BoxFragment](../../pagelayout/content/finished_box.go) for detached native
 records. A caller-supplied [image box](../../pagelayout/content/image_box.go)
-needs a decoded resource, an explicit size and an image callback.
+needs a cloneable payload, an explicit size and an [image callback](PAINT.md#drawing-callbacks).
 
 ## Supply custom behavior
 
@@ -118,4 +119,6 @@ keeps the existing columns. A narrower one may fail to fit.
 
 Serialize execution, service use and closure. Close the execution separately
 from its borrowed services. Finished boxes survive closure while font and
-image resources remain valid. Draw them with [WalkBox](PAINT.md#drawing-callbacks).
+image resources remain valid. Use [`WalkBox`](PAINT.md#drawing-callbacks)
+for standalone assemblies. For boxes embedded in a selected page, `WalkPage`
+already visits the interior in reading order.
