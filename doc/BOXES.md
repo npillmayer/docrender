@@ -14,6 +14,7 @@ page selection use the [print API](API.md).
 | A literal label or caption | [NewTextService and PrepareText](../../tyse-api/compose/README.md#prepare-supplied-text) | The text service owns the sessions it creates. Resolve any page number before supplying text, a style and a named origin. |
 | A mixed-style paragraph | [PrepareGroup](../../tyse-api/compose/README.md#prepare-an-existing-paragraph) | The text service admits one complete eligible `content.GroupInput`. [GroupFromStyledText](../../pagelayout/preparation/typography/styled_text.go) can supply it without a document. |
 | A fixed assembly between HTML paragraphs | [`content.LoadOptions.ResolveBox`](../../pagelayout/content/README.md#insert-a-fixed-box-between-paragraphs) | The application binds the box to an empty main-flow block. The paginator places it and `WalkPage` visits its contents. |
+| A warning that wraps to the frame width | [`content.LoadOptions.ResolveContainer`](../../pagelayout/content/README.md#declare-a-responsive-host) | Page search borrows the formatter. `WalkPage` replays the [selected interior](../../tyse-api/compose/testdata/proof/responsive-document.svg) after execution closes. |
 | An assembly, container or table in a separate region | [Custom block flow](../../tyse-api/compose/README.md#custom-block-flow) | The caller supplies the receiver and binds any callbacks on an execution. |
 
 A [compose.Content](../../tyse-api/compose/content.go) holds available

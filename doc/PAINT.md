@@ -41,7 +41,8 @@ fragment wrapper. Keep borrowed rendering resources usable.
    root has been decorated, walk the roots again for content.
 4. On the content pass, draw an outside marker on entry to its item and an
    inside marker on entry to its paragraph group. Visit paragraphs and
-   [fixed custom interiors](../../pagelayout/doc/API.md#fixed-boxes-in-document-flow)
+   [fixed](../../pagelayout/doc/API.md#fixed-boxes-in-document-flow) or
+   [responsive](../../pagelayout/doc/API.md#responsive-boxes-in-document-flow) custom interiors
    in structural order. The walker enters each finished box at the wrapper's
    content origin. Its wrapper already received a decoration in step 3.
    During horizontal playback enter each inline-block at its anchor, run
