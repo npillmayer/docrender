@@ -42,7 +42,8 @@ func WriteFragment(out io.Writer, result *render.FragmentResult) error {
 
 To place the first baseline at Y = 60, pass `60 - result.Box().Baseline`
 as the Y translation. For fragments containing child boxes, use the
-[selected-page example](../adapter/pagelayout/README.md#connect-a-selected-page-directly-to-pdf)
+[selected-page example](../adapter/pagelayoutpdf/README.md#connect-a-selected-page-directly-to-pdf).
+It pairs `pagelayoutpdf.Decorations(page)` with `page.PaintFragmentGlyphs`
 so the walker can paint each child between glyph ranges.
 
 ## Paint individual positioned glyphs
@@ -84,8 +85,12 @@ func WriteGlyph(out io.Writer, instance contracts.FontInstance,
 
 ## Submit neutral batches
 
-Pass a `*pdf.Page` to a [print adapter](../adapter/pagelayout/README.md#submit-neutral-decoration-and-glyphs)
-or submit a batch directly. This example draws a circular list marker.
+Pass a `*pdf.Page` to the [neutral adapters](../adapter/pagelayout/README.md#submit-neutral-decoration-and-glyphs)
+or submit a batch directly. The page can add PDF error categories only
+when it receives the batch. For PDF errors during decoration conversion,
+use the [direct binding](../adapter/pagelayoutpdf/README.md#handle-failures).
+
+This example draws a circular list marker.
 
 ```go
 package example

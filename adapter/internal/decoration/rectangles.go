@@ -1,4 +1,4 @@
-package pagelayout
+package decoration
 
 import (
 	"fmt"
@@ -54,7 +54,7 @@ func decorationBatch(rect layout.Rect, edges layout.Edges, background color.NRGB
 		{right, r, rectBP(x+w-r, y+t, r, middle)},
 	}
 	// A positive side can have zero area when the top and bottom meet.
-	// Keep it for inspection, even though it produces no ink in PDF.
+	// Keep it for inspection even when it produces no ink.
 	ops := make([]print.Op, 1, 5)
 	ops[0] = bg
 	for _, band := range bands {

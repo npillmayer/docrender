@@ -34,13 +34,15 @@ policies to the original. Each rewrite constructs a new value, so a failed
 policy cannot damage the source. There is no mandatory policy object or
 backend callback in the page.
 
-![Drawing can go directly to a target or through capture, optional rewriting and a single replay batch.](diagrams/print-delivery.svg)
+![Neutral callbacks submit drawing to a target or capture it for optional rewriting and replay in a single batch.](diagrams/print-delivery.svg)
 
-[Graphviz source](diagrams/print-delivery.dot) · Arrows show delivery of drawing.
+[Graphviz source](diagrams/print-delivery.dot) · Arrows show runtime delivery
+through the neutral callbacks. See [page delivery](PAGELAYOUT.md) for the
+direct PDF path.
 
 ## Current package dependencies
 
-These are direct production imports outside the standard library for the four
+These are direct production imports outside the standard library for the
 packages that define or connect the API. Paths omit `github.com/npillmayer/`.
 `folio` denotes `github.com/carlos7ags/folio`. The module pins are in
 [`go.mod`](../go.mod).
@@ -49,7 +51,9 @@ packages that define or connect the API. Paths omit `github.com/npillmayer/`.
 | --- | --- | --- |
 | `docrender/print` | `typography/fontresource` | Immutable font bytes and provenance are the only external service-independent data needed by the drawing model. |
 | `docrender/adapter/typography` | `docrender/print`, `typography/font`, `typography/render` | Verify the association of a face with its resource and detach the selected glyphs. |
-| `docrender/adapter/pagelayout` | `docrender/print`, `docrender/pdf`, `css-box-layout/layout`, `pagelayout/content`, `pagelayout/paint`, `pagelayout/template` | Convert resolved decoration records. The PDF import supports the `PDFDecorations` binding. |
+| [`docrender/adapter/pagelayout`](../adapter/pagelayout/README.md) | `docrender/adapter/internal/decoration`, `docrender/print`, `pagelayout/paint` | Submit decorations to any `print.Target` without importing PDF or Folio. |
+| [`docrender/adapter/pagelayoutpdf`](../adapter/pagelayoutpdf/README.md) | `docrender/adapter/internal/decoration`, `docrender/print`, `docrender/pdf`, `pagelayout/paint` | Submit decorations to a PDF page and add PDF error categories to conversion failures. |
+| [`docrender/adapter/internal/decoration`](../adapter/internal/decoration/callbacks.go) | `docrender/print`, `css-box-layout/layout`, `pagelayout/content`, `pagelayout/paint`, `pagelayout/template` | Convert resolved page, frame, box and marker records into batches and identify the decoration on failure. |
 | `docrender/pdf` | `docrender/print`, `khipu/contracts`, `khipu/dimen`, `typography/font`, `typography/fontresource`, `typography/render`, `folio/content`, `folio/core`, `folio/document`, `folio/font` | Consume batches and direct glyph calls, own font embedding and write the document. |
 
 Dependency direction differs from drawing flow. `pdf` imports `print` to
@@ -57,9 +61,15 @@ satisfy `print.Target`. The interface lets `print` call `Submit` without
 importing PDF. The drawing model has no dependency on the renderer, a shaper
 or the layout tree. The PDF backend has no dependency on pagelayout.
 
+The [dependency tests](../adapter/pagelayout/dependencies_test.go) check
+transitive production imports. Both the neutral decoration adapter and
+the shared converter stay independent of the PDF adapter, PDF and Folio.
+Folio remains a module requirement for the PDF backend.
+
 The application connects [`pagelayout/paint/typography`](../../pagelayout/paint/typography/paint.go)
-to the two adapters. That bridge imports `pagelayout/paint`, the typography
-preparation adapter and `typography/render`. It knows how to visit a child
+to a [pair of callbacks](PAINT.md#drawing-callbacks). That bridge imports
+`pagelayout/paint`, the typography preparation adapter and `typography/render`.
+It knows how to visit a child
 box between parent glyphs. Neither walker imports docrender. Concrete font
 loaders, the choice of glyph orderer and output policy belong to the caller.
 
@@ -101,12 +111,12 @@ unspecified. Shape constructors accept any declared role. The role neither
 identifies a source box nor changes how the backend draws. Removing fills,
 converting colors to grayscale and thresholding them are distinct policies.
 
-- [Decoration conversion](../adapter/pagelayout/neutral.go) takes resolved
+- [Decoration conversion](../adapter/internal/decoration/rectangles.go) takes resolved
   CSS pixels and converts each final rectangle once by 72/96. A callback
   produces a background followed by effective border bands in top, bottom,
   left, right order. A zero-width side is absent. Square solid sides must
   share a color or all be transparent. The full-width bands own the corners.
-- [Marker conversion](../adapter/pagelayout/markers.go) uses the supplied
+- [Marker conversion](../adapter/internal/decoration/markers.go) uses the supplied
   origin and retained local ink. A disc, circle or square becomes one
   marker operation, independent of any font.
 - [Glyph conversion](../adapter/typography/glyphs.go) consumes exactly the
@@ -114,8 +124,8 @@ converting colors to grayscale and thresholding them are distinct policies.
   points once. A change in the result-local font index or color starts a new
   run. Matching runs separated by other drawing stay separate. Each callback
   yields one batch, including an empty batch for an empty range.
-- Both adapters construct the entire batch before submission. A later error
-  within a callback cannot submit a prefix. A parent range, a child's
+- The neutral adapters construct the entire batch before submission. If
+  conversion fails, the target receives none of that batch. A parent range, a child's
   decoration and glyphs, and the resumed parent range keep their traversal
   order. The page carries no atomic anchors or traversal callbacks.
 

@@ -44,7 +44,9 @@ where each selected page is captured and replayed.
 | Place a fragment by its first baseline | [Paint a retained fragment](../pdf/README.md#paint-a-retained-fragment) |
 | Use a known glyph ID and sized font | [Paint individual glyphs](../pdf/README.md#paint-individual-positioned-glyphs) |
 | Draw a circular list marker | [Submit a batch](../pdf/README.md#submit-neutral-batches) |
-| Paint a page with child boxes | [Connect a selected page to PDF](../adapter/pagelayout/README.md#connect-a-selected-page-directly-to-pdf) |
+| Paint a page with child boxes directly into PDF | [Connect a selected page to PDF](../adapter/pagelayoutpdf/README.md#connect-a-selected-page-directly-to-pdf) |
+| Send a page to a print target | [Pair decoration and glyph callbacks](../adapter/pagelayout/README.md#submit-neutral-decoration-and-glyphs) |
+| Update a caller of `PDFDecorations` | [Migrate an existing PDF caller](../adapter/pagelayoutpdf/README.md#migrate-an-existing-pdf-caller) |
 | Submit part of a paragraph | [Choose a glyph range](../adapter/typography/README.md#submit-an-existing-fragment-result) |
 | Count markers, recolor text or remove backgrounds | [Inspect and rewrite a page](../print/README.md#inspect-or-rewrite-a-captured-page) |
 | Add a captured page to a PDF document | [Replay a page](../print/README.md#replay-a-captured-page) |

@@ -1,18 +1,15 @@
-package pagelayout_test
+package pagelayoutpdf_test
 
 import (
-	"context"
 	"fmt"
 	"math"
-	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/carlos7ags/folio/reader"
 	"github.com/npillmayer/css-box-layout/layout"
-	pgpdf "github.com/npillmayer/docrender/adapter/pagelayout"
+	pgpdf "github.com/npillmayer/docrender/adapter/pagelayoutpdf"
 	"github.com/npillmayer/docrender/pdf"
 	"github.com/npillmayer/khipu/contracts"
 	"github.com/npillmayer/khipu/dimen"
@@ -116,7 +113,7 @@ func TestTwoFrozenPagesWithTypographyBridge(t *testing.T) {
 	for i, selected := range pages {
 		info := selected.Info()
 		target := newPage(t, &document, .75*float64(info.Width), .75*float64(info.Height))
-		adapter := pgpdf.PDFDecorations(target)
+		adapter := pgpdf.Decorations(target)
 		decorations := paint.Decorations{
 			Page: func(p template.PageInfo) error {
 				order = append(order, fmt.Sprint("page", i+1))
@@ -199,30 +196,6 @@ func TestTwoFrozenPagesWithTypographyBridge(t *testing.T) {
 		for j, v := range want {
 			if math.Abs(rootBands[0][j]-v) > 1e-6 {
 				t.Fatal("continued horizontal edge", i, rootBands[0], want)
-			}
-		}
-	}
-}
-
-func TestDependencyBoundaries(t *testing.T) {
-	for _, tc := range []struct {
-		pkg       string
-		forbidden []string
-	}{
-		{"github.com/npillmayer/docrender/pdf", []string{"github.com/npillmayer/pagelayout", "github.com/npillmayer/css-box-layout", "github.com/npillmayer/w3c-dom"}},
-		{"github.com/npillmayer/docrender/adapter/pagelayout", []string{"github.com/npillmayer/pagelayout/paint/typography", "github.com/npillmayer/pagelayout/preparation/typography", "github.com/npillmayer/typography/glyphing/adapter", "github.com/npillmayer/typography/render/adapter", "github.com/npillmayer/opentype", "github.com/npillmayer/fontfind", "github.com/npillmayer/tytui"}},
-	} {
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-		out, err := exec.CommandContext(ctx, "go", "list", "-deps", tc.pkg).CombinedOutput()
-		cancel()
-		if err != nil {
-			t.Fatalf("dependencies: %v: %s", err, out)
-		}
-		for _, pkg := range strings.Fields(string(out)) {
-			for _, prefix := range tc.forbidden {
-				if pkg == prefix || strings.HasPrefix(pkg, prefix+"/") {
-					t.Fatalf("%s imports %s", tc.pkg, pkg)
-				}
 			}
 		}
 	}

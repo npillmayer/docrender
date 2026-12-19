@@ -1,4 +1,4 @@
-package pagelayout_test
+package pagelayoutpdf_test
 
 import (
 	"bytes"
@@ -11,8 +11,9 @@ import (
 
 	"github.com/carlos7ags/folio/reader"
 	"github.com/npillmayer/css-box-layout/layout"
-	pgpdf "github.com/npillmayer/docrender/adapter/pagelayout"
+	pgpdf "github.com/npillmayer/docrender/adapter/pagelayoutpdf"
 	"github.com/npillmayer/docrender/pdf"
+	"github.com/npillmayer/docrender/print"
 	"github.com/npillmayer/pagelayout/content"
 	"github.com/npillmayer/pagelayout/template"
 )
@@ -112,9 +113,12 @@ func TestPageFrameAndBoxMapping(t *testing.T) {
 	var d pdf.Document
 	p := newPage(t, &d, 300, 600)
 	before := serialize(t, &d)
-	a := pgpdf.PDFDecorations(p)
-	if a.Page == nil || a.Frame == nil || a.Box == nil || !bytes.Equal(before, serialize(t, &d)) {
-		t.Fatal("binding has effects or omitted callbacks")
+	a := pgpdf.Decorations(p)
+	if a.Page == nil || a.Frame == nil || a.Box == nil || a.Marker == nil || a.Image != nil {
+		t.Fatal("expected page, frame, box and marker callbacks only")
+	}
+	if !bytes.Equal(before, serialize(t, &d)) {
+		t.Fatal("binding changed the page")
 	}
 	if err := a.Page(template.PageInfo{Width: 400, Height: 800, Paint: template.Paint{Background: blue}}); err != nil {
 		t.Fatal(err)
@@ -143,13 +147,13 @@ func TestContinuationEdgesAndNegativeOrigins(t *testing.T) {
 	var d pdf.Document
 	first, last := newPage(t, &d, 100, 200), newPage(t, &d, 100, 100)
 	c := content.FitContainer{First: true, Paint: content.Paint{Borders: borders(black)}, Edges: layout.BoxEdges{Border: layout.Edges{Top: 2, Right: 1, Left: 3}}}
-	if err := pgpdf.PDFDecorations(first).Box(c, layout.Rect{X: -4, Y: 10, W: 40, H: 30}); err != nil {
+	if err := pgpdf.Decorations(first).Box(c, layout.Rect{X: -4, Y: 10, W: 40, H: 30}); err != nil {
 		t.Fatal(err)
 	}
 	c.First, c.Last = false, true
 	c.Edges.Border.Top = 0
 	c.Edges.Border.Bottom = 4
-	if err := pgpdf.PDFDecorations(last).Box(c, layout.Rect{X: 8, Y: -2, W: 40, H: 30}); err != nil {
+	if err := pgpdf.Decorations(last).Box(c, layout.Rect{X: 8, Y: -2, W: 40, H: 30}); err != nil {
 		t.Fatal(err)
 	}
 	r := parsed(t, &d)
@@ -160,7 +164,7 @@ func TestContinuationEdgesAndNegativeOrigins(t *testing.T) {
 func TestTransparentAndDegenerateDecorations(t *testing.T) {
 	var d pdf.Document
 	p := newPage(t, &d, 100, 100)
-	a := pgpdf.PDFDecorations(p)
+	a := pgpdf.Decorations(p)
 	c := content.FitContainer{Edges: layout.BoxEdges{Border: layout.Edges{Top: 2, Right: 3, Bottom: 2, Left: 3}}, Paint: content.Paint{Borders: borders(color.NRGBA{R: 100})}}
 	c.Paint.Borders[2].Color = color.NRGBA{G: 80} // Invisible RGB channels need not match.
 	if err := a.Box(c, layout.Rect{W: 20, H: 20}); err != nil {
@@ -196,7 +200,7 @@ func TestFractionalBordersUsePublishedPrecision(t *testing.T) {
 	var d pdf.Document
 	p := newPage(t, &d, 100, 100)
 	c := content.FitContainer{Edges: layout.BoxEdges{Border: layout.Edges{Top: .1, Right: .2, Bottom: .4, Left: .3}}, Paint: content.Paint{Borders: borders(black)}}
-	if err := pgpdf.PDFDecorations(p).Box(c, layout.Rect{W: .5, H: .5}); err != nil {
+	if err := pgpdf.Decorations(p).Box(c, layout.Rect{W: .5, H: .5}); err != nil {
 		t.Fatal(err)
 	}
 	assertRectangles(t, stream(t, parsed(t, &d), 0), []rectangle{{0, 99.925, .375, .075, black}, {0, 99.625, .375, .3, black}})
@@ -235,9 +239,13 @@ func TestValidationBeforeBackground(t *testing.T) {
 			c := content.FitContainer{Edges: layout.BoxEdges{Border: layout.Edges{Top: 2, Right: 2, Bottom: 2, Left: 2}}, Paint: content.Paint{Background: red, Borders: borders(black)}}
 			r := layout.Rect{W: 20, H: 20}
 			tc.change(&c, &r)
-			err := pgpdf.PDFDecorations(p).Box(c, r)
-			if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), "decoration box") {
-				t.Fatal(err)
+			err := pgpdf.Decorations(p).Box(c, r)
+			wantPrint := print.ErrInvalidInput
+			if tc.want == pdf.ErrUnsupported {
+				wantPrint = print.ErrUnsupported
+			}
+			if !errors.Is(err, tc.want) || !errors.Is(err, wantPrint) || !strings.Contains(err.Error(), "decoration box") {
+				t.Fatalf("want %v and %v with box context, got %v", tc.want, wantPrint, err)
 			}
 			if !bytes.Equal(before, serialize(t, &d)) {
 				t.Fatal("invalid border left a painted background")
@@ -249,24 +257,33 @@ func TestValidationBeforeBackground(t *testing.T) {
 func TestPageAndFrameFailures(t *testing.T) {
 	var d pdf.Document
 	p := newPage(t, &d, 100, 100)
-	a := pgpdf.PDFDecorations(p)
+	a := pgpdf.Decorations(p)
 	before := serialize(t, &d)
-	if err := a.Page(template.PageInfo{Width: 100, Height: 100, Paint: template.Paint{Background: color.NRGBA{A: 1}}}); !errors.Is(err, pdf.ErrUnsupported) {
+	err := a.Page(template.PageInfo{Width: 100, Height: 100, Paint: template.Paint{Background: color.NRGBA{A: 1}}})
+	if !errors.Is(err, pdf.ErrUnsupported) || !errors.Is(err, print.ErrUnsupported) ||
+		!strings.Contains(err.Error(), "decoration page") || !strings.Contains(err.Error(), "batch operation 0") {
 		t.Fatal(err)
 	}
 	f := template.FrameInfo{ID: 7, BorderBox: layout.Rect{W: 20, H: 20}, Border: layout.Edges{Right: 2}, Paint: template.Paint{Background: red}}
 	f.Paint.Borders.Right = template.BorderPaint{Style: "dotted", Color: black}
-	if err := a.Frame(f); !errors.Is(err, pdf.ErrUnsupported) || !strings.Contains(err.Error(), "frame 7") {
+	if err := a.Frame(f); !errors.Is(err, pdf.ErrUnsupported) || !errors.Is(err, print.ErrUnsupported) || !strings.Contains(err.Error(), "frame 7") {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(before, serialize(t, &d)) {
 		t.Fatal("failed decoration changed page")
 	}
 	for _, invalid := range []*pdf.Page{nil, {}} {
-		callbacks := pgpdf.PDFDecorations(invalid) // Invalid binding is reported on use.
-		for _, err := range []error{callbacks.Page(template.PageInfo{Width: 1, Height: 1}), callbacks.Frame(template.FrameInfo{BorderBox: layout.Rect{W: 1, H: 1}}), callbacks.Box(content.FitContainer{}, layout.Rect{W: 1, H: 1})} {
-			if !errors.Is(err, pdf.ErrInvalidInput) {
-				t.Fatal("invalid target", err)
+		callbacks := pgpdf.Decorations(invalid) // Invalid binding is reported on use.
+		unit := layout.Rect{W: 1, H: 1}
+		marker := content.PlacedMarker{Marker: content.MarkerInfo{ID: 7, Type: layout.ListMarkerSquare, Ink: unit, Color: black}}
+		for context, err := range map[string]error{
+			"decoration page": callbacks.Page(template.PageInfo{Width: 1, Height: 1}),
+			"frame 5":         callbacks.Frame(template.FrameInfo{ID: 5, BorderBox: unit}),
+			"decoration box":  callbacks.Box(content.FitContainer{}, unit),
+			"marker 7":        callbacks.Marker(marker, unit),
+		} {
+			if !errors.Is(err, pdf.ErrInvalidInput) || !errors.Is(err, print.ErrInvalidInput) || !strings.Contains(err.Error(), context) {
+				t.Errorf("invalid PDF target lost categories or %s: %v", context, err)
 			}
 		}
 	}

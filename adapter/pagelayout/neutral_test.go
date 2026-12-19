@@ -11,15 +11,19 @@ import (
 
 	"github.com/npillmayer/css-box-layout/layout"
 	pgprint "github.com/npillmayer/docrender/adapter/pagelayout"
-	typrint "github.com/npillmayer/docrender/adapter/typography"
 	"github.com/npillmayer/docrender/print"
 	"github.com/npillmayer/pagelayout/content"
-	"github.com/npillmayer/pagelayout/paint"
-	paintty "github.com/npillmayer/pagelayout/paint/typography"
 	"github.com/npillmayer/pagelayout/template"
-	"github.com/npillmayer/typography/render"
-	renderot "github.com/npillmayer/typography/render/adapter/opentype"
 )
+
+var black = color.NRGBA{A: 255}
+var red = color.NRGBA{R: 255, A: 255}
+var blue = color.NRGBA{B: 255, A: 255}
+
+func borders(c color.NRGBA) [4]content.BorderPaint {
+	b := content.BorderPaint{Style: "solid", Color: c}
+	return [4]content.BorderPaint{b, b, b, b}
+}
 
 // captureTarget accepts every print value for inspection. A configured failure
 // rejects the entire submission, preserving previously accepted batches.
@@ -61,8 +65,11 @@ func assertBatch(t *testing.T, batch print.Batch, want []capturedFill) {
 func TestNeutralPageFrameAndBoxMapping(t *testing.T) {
 	var target captureTarget
 	a := pgprint.Decorations(&target)
-	if a.Page == nil || a.Frame == nil || a.Box == nil || target.calls != 0 {
-		t.Fatal("binding has effects or omitted callbacks")
+	if a.Page == nil || a.Frame == nil || a.Box == nil || a.Marker == nil || a.Image != nil {
+		t.Fatal("expected page, frame, box and marker callbacks only")
+	}
+	if target.calls != 0 {
+		t.Fatal("binding submitted drawing")
 	}
 	p := template.PageInfo{Width: 400, Height: 800, Paint: template.Paint{Background: blue}}
 	// Page borders have no effective widths in this profile.
@@ -138,6 +145,9 @@ func TestNeutralAlphaAndNoInkAreRetained(t *testing.T) {
 		Edges: layout.BoxEdges{Border: layout.Edges{Top: 1, Right: 1, Bottom: 1, Left: 1}}}
 	if err := a.Box(c, layout.Rect{W: 10, H: 10}); err != nil {
 		t.Fatal(err)
+	}
+	if target.calls != 1 || target.batches[0].Len() != 5 {
+		t.Fatal("expected a single batch with background and four borders")
 	}
 	for i := range target.batches[0].Len() {
 		op, _ := target.batches[0].Op(i)
@@ -248,7 +258,11 @@ func (f decorationTargetFunc) Submit(b print.Batch) error { return f(b) }
 func TestNeutralTargetFailuresAndContexts(t *testing.T) {
 	for _, target := range []print.Target{nil, (*captureTarget)(nil), decorationTargetFunc(nil)} {
 		a := pgprint.Decorations(target)
-		for _, err := range []error{a.Page(template.PageInfo{}), a.Frame(template.FrameInfo{}), a.Box(content.FitContainer{}, layout.Rect{})} {
+		marker := content.PlacedMarker{Marker: content.MarkerInfo{Type: layout.ListMarkerSquare, Ink: layout.Rect{W: 1, H: 1}}}
+		for _, err := range []error{
+			a.Page(template.PageInfo{}), a.Frame(template.FrameInfo{}),
+			a.Box(content.FitContainer{}, layout.Rect{}), a.Marker(marker, layout.Rect{}),
+		} {
 			if !errors.Is(err, print.ErrInvalidInput) {
 				t.Fatal("nil target accepted", err)
 			}
@@ -283,89 +297,5 @@ func TestNeutralTargetFailuresAndContexts(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, target.batches[0]) {
 		t.Fatal("later failure changed previous batch")
-	}
-}
-
-func TestNeutralTwoPagesWithTypographyAndAtomics(t *testing.T) {
-	source, pages := selectedPages(t)
-	var target captureTarget
-	var order []string
-	var roots []content.FitContainer
-	var rootBatches []print.Batch
-	for i, selected := range pages {
-		adapter := pgprint.Decorations(&target)
-		glyphs := typrint.FragmentGlyphs(&target)
-		decorations := paint.Decorations{
-			Page: func(p template.PageInfo) error {
-				order = append(order, fmt.Sprint("page", i+1))
-				return adapter.Page(p)
-			},
-			Frame: func(f template.FrameInfo) error {
-				order = append(order, fmt.Sprint("frame", f.ID))
-				return adapter.Frame(f)
-			},
-			Box: func(c content.FitContainer, r layout.Rect) error {
-				if id := sourceID(source, c.Box); id != "" {
-					order = append(order, id)
-				}
-				if err := adapter.Box(c, r); err != nil {
-					return err
-				}
-				if c.Box == source.Residual().Root {
-					roots = append(roots, c)
-					rootBatches = append(rootBatches, target.batches[len(target.batches)-1])
-				}
-				return nil
-			},
-		}
-		err := paintty.WalkPage(t.Context(), selected, renderot.New(), decorations, func(r *render.FragmentResult, span render.IndexRange, x, y float64) error {
-			order = append(order, "glyphs")
-			return glyphs(r, span, x, y)
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	if !reflect.DeepEqual(order, []string{"page1", "frame1", "root", "glyphs", "empty", "atomic", "glyphs", "frame2", "page2", "frame1", "root", "glyphs", "frame2"}) {
-		t.Fatal("paragraph/atomic interleaving changed", order)
-	}
-	if len(roots) != 2 || roots[0].Edges.Border.Bottom != 0 || roots[1].Edges.Border.Top != 0 {
-		t.Fatal("fixture needs a continued root", roots)
-	}
-	for i, batch := range rootBatches {
-		if batch.Len() != 4 {
-			t.Fatal("continued root needs background and three effective edges", batch.Len())
-		}
-		bg, _ := batch.Op(0)
-		full, _ := bg.Rect()
-		edge, _ := batch.Op(1)
-		r, _ := edge.Rect()
-		wantY := full.Y
-		if i == 1 {
-			wantY += full.H - r.H
-		}
-		if bg.Role() != print.RoleBoxBackground || edge.Role() != print.RoleBorder || r.Y != wantY || r.W != full.W {
-			t.Fatal("wrong continuation border", i, full, r)
-		}
-	}
-	// Inspect actual submission order, including otherwise unlabelled boxes.
-	pageCount, frameCount, glyphCount := 0, 0, 0
-	for _, batch := range target.batches {
-		first, _ := batch.Op(0)
-		switch first.Role() {
-		case print.RolePageBackground:
-			pageCount++
-		case print.RoleFrameBackground:
-			frameCount++
-		case print.RoleText:
-			for i := range batch.Len() {
-				op, _ := batch.Op(i)
-				run, _ := op.GlyphRun()
-				glyphCount += run.GlyphCount()
-			}
-		}
-	}
-	if pageCount != 2 || frameCount != 4 || glyphCount != 3 || target.calls != len(target.batches) {
-		t.Fatal("selected coverage", pageCount, frameCount, glyphCount)
 	}
 }

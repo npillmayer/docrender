@@ -13,11 +13,14 @@ digraph LayoutToOutput {
     paginate [label="NewPagination → Paginate\nfit frames and select complete spans", fillcolor="#e2f4ef", color="#318271"];
     deliver [label="Sequence.Shipout\nfrozen pages in order", fillcolor="#e2f4ef", color="#318271"];
     walk [label="paint/typography.WalkPage\ndecorations and glyph ranges"];
-    direct [label="Direct PDF callbacks"];
-    print [label="print.CapturePage\noptional Rewrite → ReplayPage"];
+    direct [label="adapter/pagelayoutpdf.Decorations\npage.PaintFragmentGlyphs"];
+    neutral [label="adapter/pagelayout.Decorations\nadapter/typography.FragmentGlyphs"];
+    capture [label="print.CapturePage\noptional Rewrite → ReplayPage", fillcolor="#e2f4ef", color="#318271"];
+    page [label="PDF page", fillcolor="#fff3db", color="#ae7827"];
     output [label="pdf.Document.WriteTo", fillcolor="#fff3db", color="#ae7827"];
     {rank=same;template;source;services}
     {rank=same;catalog;plan;prepare}
+    {rank=same;direct;neutral}
     template -> catalog;
     source -> plan;
     source -> prepare;
@@ -27,8 +30,11 @@ digraph LayoutToOutput {
     prepare -> paginate [label="with fitting adapter"];
     paginate -> deliver [label="selected sequences"];
     deliver -> walk [label="one page per call"];
-    walk -> direct;
-    walk -> print;
-    direct -> output;
-    print -> output;
+    walk -> direct [label="direct PDF"];
+    walk -> neutral [label="print target"];
+    direct -> page [label="paint each callback"];
+    neutral -> page [label="submit each batch"];
+    neutral -> capture [label="capture"];
+    capture -> page [label="replay one batch"];
+    page -> output [label="after all pages succeed"];
 }

@@ -1,4 +1,4 @@
-package pagelayout
+package decoration
 
 import (
 	"fmt"

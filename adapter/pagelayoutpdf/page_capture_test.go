@@ -1,7 +1,8 @@
-package pagelayout_test
+package pagelayoutpdf_test
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -12,16 +13,114 @@ import (
 	"github.com/npillmayer/pagelayout/content"
 	"github.com/npillmayer/pagelayout/paint"
 	paintty "github.com/npillmayer/pagelayout/paint/typography"
+	"github.com/npillmayer/pagelayout/template"
 	"github.com/npillmayer/typography/render"
 	renderot "github.com/npillmayer/typography/render/adapter/opentype"
 )
+
+// batchRecorder keeps each submission separate so traversal order and
+// the boundaries between decorations and glyphs can be checked before capture.
+type batchRecorder struct {
+	calls   int
+	batches []print.Batch
+}
+
+func (r *batchRecorder) Submit(batch print.Batch) error {
+	r.calls++
+	r.batches = append(r.batches, batch)
+	return nil
+}
+
+func TestNeutralTwoPagesWithTypographyAndAtomics(t *testing.T) {
+	source, pages := selectedPages(t)
+	var target batchRecorder
+	var order []string
+	var roots []content.FitContainer
+	var rootBatches []print.Batch
+	for i, selected := range pages {
+		adapter := pgprint.Decorations(&target)
+		glyphs := typrint.FragmentGlyphs(&target)
+		decorations := paint.Decorations{
+			Page: func(p template.PageInfo) error {
+				order = append(order, fmt.Sprint("page", i+1))
+				return adapter.Page(p)
+			},
+			Frame: func(f template.FrameInfo) error {
+				order = append(order, fmt.Sprint("frame", f.ID))
+				return adapter.Frame(f)
+			},
+			Box: func(c content.FitContainer, r layout.Rect) error {
+				if id := sourceID(source, c.Box); id != "" {
+					order = append(order, id)
+				}
+				if err := adapter.Box(c, r); err != nil {
+					return err
+				}
+				if c.Box == source.Residual().Root {
+					roots = append(roots, c)
+					rootBatches = append(rootBatches, target.batches[len(target.batches)-1])
+				}
+				return nil
+			},
+		}
+		err := paintty.WalkPage(t.Context(), selected, renderot.New(), decorations, func(r *render.FragmentResult, span render.IndexRange, x, y float64) error {
+			order = append(order, "glyphs")
+			return glyphs(r, span, x, y)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !reflect.DeepEqual(order, []string{"page1", "frame1", "root", "glyphs", "empty", "atomic", "glyphs", "frame2", "page2", "frame1", "root", "glyphs", "frame2"}) {
+		t.Fatal("paragraph/atomic interleaving changed", order)
+	}
+	if len(roots) != 2 || roots[0].Edges.Border.Bottom != 0 || roots[1].Edges.Border.Top != 0 {
+		t.Fatal("fixture needs a continued root", roots)
+	}
+	for i, batch := range rootBatches {
+		if batch.Len() != 4 {
+			t.Fatal("continued root needs background and three effective edges", batch.Len())
+		}
+		bg, _ := batch.Op(0)
+		full, _ := bg.Rect()
+		edge, _ := batch.Op(1)
+		r, _ := edge.Rect()
+		wantY := full.Y
+		if i == 1 {
+			wantY += full.H - r.H
+		}
+		if bg.Role() != print.RoleBoxBackground || edge.Role() != print.RoleBorder || r.Y != wantY || r.W != full.W {
+			t.Fatal("wrong continuation border", i, full, r)
+		}
+	}
+	// Inspect actual submission order, including otherwise unlabelled boxes.
+	pageCount, frameCount, glyphCount := 0, 0, 0
+	for _, batch := range target.batches {
+		first, _ := batch.Op(0)
+		switch first.Role() {
+		case print.RolePageBackground:
+			pageCount++
+		case print.RoleFrameBackground:
+			frameCount++
+		case print.RoleText:
+			for i := range batch.Len() {
+				op, _ := batch.Op(i)
+				run, _ := op.GlyphRun()
+				glyphCount += run.GlyphCount()
+			}
+		}
+	}
+	if pageCount != 2 || frameCount != 4 || glyphCount != 3 || target.calls != len(target.batches) {
+		t.Fatal("selected coverage", pageCount, frameCount, glyphCount)
+	}
+}
 
 func TestCapturedTwoPagesMatchNeutralTraversal(t *testing.T) {
 	_, pages := selectedPages(t) // Continued container, atomics and unused frames; preparation is closed.
 	var captured []print.Page
 	var expected [][]print.Op
 	for _, selected := range pages {
-		var direct captureTarget
+		var direct batchRecorder
 		if err := paintty.WalkPage(t.Context(), selected, renderot.New(),
 			pgprint.Decorations(&direct), typrint.FragmentGlyphs(&direct)); err != nil {
 			t.Fatal(err)

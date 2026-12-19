@@ -1,16 +1,16 @@
-package pagelayout_test
+package pagelayoutpdf_test
 
 import (
 	"bytes"
 	"fmt"
 	"strings"
 
-	pgpdf "github.com/npillmayer/docrender/adapter/pagelayout"
+	pgpdf "github.com/npillmayer/docrender/adapter/pagelayoutpdf"
 	"github.com/npillmayer/docrender/pdf"
 	"github.com/npillmayer/pagelayout/template"
 )
 
-func ExamplePDFDecorations() {
+func ExampleDecorations() {
 	// Compile a template to obtain resolved page/frame geometry and paint.
 	// No content or fonts are needed to demonstrate decoration callbacks.
 	catalog, err := template.Load(strings.NewReader(`
@@ -35,7 +35,7 @@ func ExamplePDFDecorations() {
 	if err != nil {
 		panic(err)
 	}
-	decorations := pgpdf.PDFDecorations(page)
+	decorations := pgpdf.Decorations(page)
 	// A selected-page WalkPage normally invokes these callbacks. This template-
 	// only example invokes them directly because there is no attached content.
 	if err := decorations.Page(info); err != nil {

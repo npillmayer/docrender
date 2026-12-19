@@ -6,10 +6,14 @@ list markers to PDF. Start with the guide that matches your input.
 | I want to… | Example |
 | --- | --- |
 | Write a PDF from a retained fragment or individual glyphs | [pdf](pdf/README.md) |
-| Paint selected pagelayout pages | [adapter/pagelayout](adapter/pagelayout/README.md) |
+| Paint a selected page directly into PDF | [adapter/pagelayoutpdf](adapter/pagelayoutpdf/README.md) |
+| Send selected page decorations to a print target | [adapter/pagelayout](adapter/pagelayout/README.md) |
 | Send glyph ranges to a drawing target | [adapter/typography](adapter/typography/README.md) |
 | Inspect, recolor or filter a page before writing it | [print](print/README.md) |
 | Check Latin and Hebrew output with local fonts | [folio-proof](cmd/folio-proof/README.md) |
+
+If you used `PDFDecorations`, [update the import and function name](adapter/pagelayoutpdf/README.md#migrate-an-existing-pdf-caller).
+Callers of `pagelayout.Decorations(target)` keep their existing import.
 
 ## Development setup
 

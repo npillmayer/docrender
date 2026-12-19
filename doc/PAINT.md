@@ -4,8 +4,8 @@ Start with a frozen `*pagelayout.Page` from [shipout](PAGELAYOUT.md#shipout).
 Use [paint.WalkPage](../../pagelayout/paint/paint.go) for a custom paragraph
 backend. For pages prepared by `preparation/typography`, use
 [paint/typography.WalkPage](../../pagelayout/paint/typography/paint.go).
-It supplies paragraph playback and accepts the decoration and glyph callbacks
-shown in the [PDF example](../adapter/pagelayout/README.md#connect-a-selected-page-directly-to-pdf).
+It supplies paragraph playback. Choose [drawing callbacks](#drawing-callbacks)
+for direct PDF output or a print target.
 
 ## What was selected
 
@@ -131,19 +131,34 @@ output remains with the target.
 
 ## Drawing callbacks
 
-Provide `Page`, `Frame`, `Box` and a paragraph consumer for `WalkPage`.
-Provide `Marker` and `Image` whenever those resources occur, including in
-custom interiors. Both `Decorations` and `PDFDecorations` leave `Image`
-unset. Bind it before walking a page with supplied images. The callback
-interprets the payload and draws at the page-local CSS-pixel rectangle.
+For the typography walker, choose a pair that paints to the same destination.
+
+| Destination | Decoration callbacks | Glyph callback |
+| --- | --- | --- |
+| [PDF page](../adapter/pagelayoutpdf/README.md) | `pgpdf.Decorations(page)` | `page.PaintFragmentGlyphs` |
+| [Print target or capture](../adapter/pagelayout/README.md) | `pgprint.Decorations(target)` | `typrint.FragmentGlyphs(target)` |
+
+A PDF page also works as a print target. If two visible border colors
+prevent conversion, the neutral adapter wraps `print.ErrUnsupported`
+before the target sees that decoration. The direct PDF adapter also wraps
+`pdf.ErrUnsupported`. Use `errors.Is` to check either cause.
+
+For `paint.WalkPage`, supply a paragraph consumer separately. Both
+decoration adapters supply `Page`, `Frame`, `Box` and `Marker` and leave
+`Image` unset. Bind it before walking supplied images, including those
+in custom interiors. The callback interprets the payload and draws at
+the page-local CSS-pixel rectangle.
 The [bookshop example](../../tyse-api/internal/integration/paint_custom_document_test.go)
 turns each supplied sales value into a bar in SVG. A PDF consumer must
 supply its own drawing for these values. Use explicit no-ops to omit drawing.
-The [docrender adapter](../adapter/pagelayout/decorations.go) takes the page
-size, frame border box and supplied page-local box rectangle respectively.
-It converts CSS pixels to big points once. [Border strips](../adapter/pagelayout/neutral.go)
+
+Both bindings use the
+[same callbacks](../adapter/internal/decoration/callbacks.go) to convert
+the page size, frame border box and supplied page-local box rectangle
+from CSS pixels to big points once.
+[Border strips](../adapter/internal/decoration/rectangles.go)
 cover the top and bottom at full width and the sides between them, avoiding
-double paint at corners. [Marker ink](../adapter/pagelayout/markers.go) is
+double paint at corners. [Marker ink](../adapter/internal/decoration/markers.go) is
 local to the translated metric rectangle. See the [print contract](API.md)
 for paint restrictions, batching and error categories.
 
@@ -160,5 +175,5 @@ Exercise the order and attachment rules in
 
 ```sh
 (cd ../pagelayout && go test ./paint/...)
-go test ./adapter/pagelayout
+go test ./adapter/pagelayout ./adapter/pagelayoutpdf
 ```

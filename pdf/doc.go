@@ -12,8 +12,10 @@
 // [Page.FillRect] paints an opaque rectangle. For text, use
 // [Page.PaintFragmentGlyphs] with a retained typography result, or bind a
 // sized font with [Document.BindFont] and pass glyphs to [Page.PaintGlyphs].
-// For selected pages, pair PaintFragmentGlyphs with PDFDecorations from
-// github.com/npillmayer/docrender/adapter/pagelayout.
+// For selected pages, pair [Page.PaintFragmentGlyphs] with Decorations
+// from github.com/npillmayer/docrender/adapter/pagelayoutpdf on the same
+// page. This adapter supplies PDF errors even if conversion fails before
+// [Page.Submit].
 //
 // All coordinates use big points (1/72 inch) measured from the top left,
 // with Y increasing downward. Glyph positions include shaping offsets and
@@ -22,7 +24,10 @@
 // # Batches and replay
 //
 // A [Page] implements [print.Target]. Use [Page.Submit] for rectangle fills,
-// filled or stroked ellipses and glyph runs. Use [print.ReplayPage] to
+// filled or stroked ellipses and glyph runs. The neutral adapters in
+// github.com/npillmayer/docrender/adapter/pagelayout and
+// github.com/npillmayer/docrender/adapter/typography can submit batches
+// directly to the page or to a capture target. Use [print.ReplayPage] to
 // submit a whole captured page as one batch. Create the destination with
 // the dimensions returned by [print.Page.Size].
 //

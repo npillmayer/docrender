@@ -41,8 +41,8 @@ replace github.com/npillmayer/uax => ../uax
 
 replace github.com/npillmayer/schuko => ../schuko
 
-// Pagelayout integration stays in adapter/pagelayout; its source dependencies
-// use the same sibling development checkouts as the typesetting pipeline.
+// adapter/pagelayout and adapter/pagelayoutpdf share the converter in
+// adapter/internal/decoration. Only the PDF adapter imports the backend.
 replace github.com/npillmayer/pagelayout => ../pagelayout
 
 replace github.com/npillmayer/css-box-layout => ../css-box-layout

@@ -5,9 +5,11 @@ questions. Which material can fit on each candidate page? Which sequence of
 those pages finishes a section of the document at the lowest cost the search
 can find? The caller decides how to draw the selected pages.
 
-![Two HTML inputs and explicit font services feed pagination. Selected pages pass through shipout and paint to either direct or captured PDF output.](diagrams/layout-to-output.svg)
+![Selected pages reach PDF through direct PDF callbacks, neutral callbacks targeting a PDF page, or capture and replay.](diagrams/layout-to-output.svg)
 
-[Graphviz source](diagrams/layout-to-output.dot) · [Print package dependencies](API.md#current-package-dependencies)
+The [diagram](diagrams/layout-to-output.dot) follows runtime delivery.
+The application selects the [callback pair](PAINT.md#drawing-callbacks).
+See [package dependencies](API.md#current-package-dependencies) for Go imports.
 
 ## Follow a complete run
 

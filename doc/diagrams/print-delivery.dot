@@ -4,16 +4,16 @@ digraph PrintDelivery {
     node [shape=box, style="rounded,filled", fillcolor="#eff5f9", color="#6a8698",
           fontname="Helvetica", fontsize=12, fontcolor="#12344c", margin="0.16,0.10"];
     edge [color="#496577", arrowsize=0.7, fontname="Helvetica", fontsize=10, fontcolor="#324f62"];
-    walk [label="pagelayout paint traversal\ncallbacks in paint order"];
-    adapters [label="Decoration and glyph adapters\none batch per callback"];
+    walk [label="paint/typography.WalkPage\ncallbacks in paint order"];
+    adapters [label="adapter/pagelayout.Decorations\nadapter/typography.FragmentGlyphs"];
     capture [label="CapturePage\ntemporary target", fillcolor="#e2f4ef", color="#318271"];
     page [label="Immutable print.Page\nWalk inspects in place", fillcolor="#e2f4ef", color="#318271"];
     revised [label="New print.Page", fillcolor="#e2f4ef", color="#318271"];
     replay [label="ReplayPage"];
     pdf [label="PDF page or another Target\nvalidate each batch before drawing", fillcolor="#fff3db", color="#ae7827"];
-    walk -> adapters;
+    walk -> adapters [label="neutral callbacks"];
     adapters -> capture [label="retain"];
-    adapters -> pdf [label="submit directly"];
+    adapters -> pdf [label="one batch per callback"];
     capture -> page [label="on success"];
     page -> revised [label="Rewrite"];
     page -> replay [label="unchanged"];
